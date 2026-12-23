@@ -117,3 +117,56 @@
   border-top: 1px solid rgba(255,255,255,0.04);
   font-family: monospace;
 }
+
+.cal-filter {
+  align-self: flex-start;
+  font-size: 0.8rem;
+}
+
+.day-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.day-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+
+  .event-date-block { padding: 4px 10px; min-width: 44px; }
+  .event-day { font-size: 1.2rem; }
+
+  &.today .event-date-block {
+    background: rgba(206, 147, 216, 0.25);
+    border-color: #ce93d8;
+  }
+}
+
+.day-label {
+  font-size: 0.85rem;
+  color: #9090b8;
+  text-transform: capitalize;
+}
+
+.item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 0.75rem;
+
+  .item-icon { font-size: 16px; width: 16px; height: 16px; }
+  .item-label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+}
+
+.item-time {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  color: #9090b8;
+
+  mat-icon { font-size: 14px; width: 14px; height: 14px; }
+}

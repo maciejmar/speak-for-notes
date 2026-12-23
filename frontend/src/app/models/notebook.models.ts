@@ -1,5 +1,6 @@
-export type WakeWordType = 'save' | 'respond';
-export type Intent = 'save_note' | 'add_calendar' | 'respond' | 'unknown';
+// 'followup' – odpowiedź na pytanie agenta, nagrana bez hasła
+export type WakeWordType = 'save' | 'respond' | 'followup';
+export type Intent = 'save_note' | 'add_calendar' | 'respond' | 'unknown' | 'cancelled';
 export type NoteCategory = 'address' | 'thought' | 'task' | 'event' | 'general';
 export type AppStatus =
   | 'idle'
@@ -23,6 +24,7 @@ export interface WsResult {
   response_text?: string;
   saved_id?: string;
   enrichment?: string;
+  awaiting_reply?: boolean; // agent zadał pytanie – nasłuchuj odpowiedzi bez hasła
   audio?: string; // base64 MP3
   error?: string;
   // status

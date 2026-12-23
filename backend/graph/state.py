@@ -12,13 +12,26 @@ class NotebookState(BaseModel):
 
     # ── Wejście ─────────────────────────────────────────────────────────────
     audio_data: Optional[bytes] = None
-    wake_word_type: Literal["save", "respond"] = "save"
+    # "followup" – odpowiedź na pytanie agenta (nagrana bez hasła aktywującego)
+    wake_word_type: Literal["save", "respond", "followup"] = "save"
+
+    # ── Rozmowa wieloetapowa ─────────────────────────────────────────────────
+    # Niedokończona akcja z poprzedniej tury (agent dopytał), np.
+    # {"type": "save_note", "transcription": "...", "question": "..."}
+    pending_action: Optional[dict] = None
+    # To, co użytkownik faktycznie powiedział w tej turze (do historii rozmowy);
+    # transcription może zostać rozszerzone o kontekst niedokończonej akcji.
+    utterance: Optional[str] = None
+    # Agent zadał pytanie i czeka na odpowiedź – frontend otworzy mikrofon bez hasła
+    awaiting_reply: bool = False
 
     # ── Transkrypcja ─────────────────────────────────────────────────────────
     transcription: Optional[str] = None
 
     # ── Klasyfikacja intencji ────────────────────────────────────────────────
-    intent: Optional[Literal["save_note", "add_calendar", "respond", "unknown"]] = None
+    intent: Optional[
+        Literal["save_note", "add_calendar", "respond", "unknown", "cancelled"]
+    ] = None
 
     # ── Szczegóły kalendarza (wyekstrahowane przez agenta intencji) ──────────
     calendar_title: str = ""
@@ -63,4 +76,21 @@ class CategoryResult(BaseModel):
 
     category: Literal["address", "thought", "task", "event", "general"]
     content: str  # Oczyszczona, sformatowana treść
+    needs_clarification: bool = False
+    question: str = ""
+    reasoning: str = ""
+
+
+class ReplyResult(BaseModel):
+    """Odpowiedź agenta rozmowy."""
+
+    answer: str
+    expects_reply: bool = False  # odpowiedź kończy się pytaniem do użytkownika
+    proposed_note: str = ""      # treść, którą agent proponuje zapisać (czeka na „tak”)
+
+
+class FollowupDecision(BaseModel):
+    """Jak potraktować odpowiedź użytkownika na pytanie agenta."""
+
+    action: Literal["complete", "cancel", "new_topic"]
     reasoning: str = ""

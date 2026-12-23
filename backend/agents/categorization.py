@@ -12,6 +12,7 @@ Kategorie:
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from backend.agents.followup import CLARIFICATION_MARKER
 from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import CategoryResult, NotebookState
 
@@ -21,6 +22,8 @@ Analizuj treść i zwróć JSON:
 {
   "category": "address" | "thought" | "task" | "event" | "general",
   "content": "<oczyszczona, sformatowana treść notatki>",
+  "needs_clarification": false,
+  "question": "",
   "reasoning": "<krótkie uzasadnienie>"
 }
 
@@ -33,6 +36,17 @@ Zasady kategoryzacji:
 
 Dla "content": usuń słowa-zainicjatora (np. "zapisz", "notatka"), popraw
 interpunkcję i sformatuj jako zwięzłą notatkę.
+
+Jeśli użytkownik sam wskazał kategorię (np. „do zadań”, „jako adres”, „to myśl”),
+użyj jej.
+
+Jeśli tekst zawiera linię „Doprecyzowanie użytkownika:”, to odpowiedź na wcześniejsze
+pytanie: połącz pierwotną treść z doprecyzowaniem (kategoria, brakujący szczegół,
+poprawka) w jedną notatkę – nie przepisuj samego „tak” ani pytania.
+
+"needs_clarification": true TYLKO gdy nie da się ustalić, CO zapisać (np. same słowa
+„zapisz to” bez treści, urwane zdanie). Wtedy w "question" zadaj jedno krótkie
+pytanie po polsku. Niepewność co do kategorii to nie powód – wybierz najbliższą.
 
 Zwróć TYLKO JSON."""
 
@@ -57,6 +71,18 @@ async def categorize_note(state: NotebookState) -> dict:
             messages, schema=CategoryResult, agent_name="categorization"
         )
 
+        already_clarified = CLARIFICATION_MARKER in (state.transcription or "")
+        if result.needs_clarification and result.question and not already_clarified:
+            return {
+                "response_text": result.question,
+                "awaiting_reply": True,
+                "pending_action": {
+                    "type": "save_note",
+                    "transcription": state.transcription,
+                    "question": result.question,
+                },
+            }
+
         return {
             "note_category": result.category,
             "note_content": result.content,
@@ -71,5 +97,7 @@ async def categorize_note(state: NotebookState) -> dict:
 
 
 def route_category(state: NotebookState) -> str:
-    """Routing po kategoryzacji – myśli trafiają do badań."""
+    """Routing po kategoryzacji – myśli trafiają do badań, dopytanie – do odpowiedzi."""
+    if state.pending_action and state.response_text:
+        return "clarify"
     return state.note_category or "general"

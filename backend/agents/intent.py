@@ -34,6 +34,9 @@ Zasady:
 - "add_calendar": mención o spotkaniu, wydarzeniu, terminie (np. „jutro o 15", „w środę meeting")
 - "respond": pytanie lub prośba o informację (zaczyna się od „powiedz", „co to", „wyjaśnij", „dlaczego" itp.)
 - "unknown": niejasne lub brak sensownej treści
+- Tekst z linią „Doprecyzowanie użytkownika:” to uzupełnienie wcześniejszego
+  polecenia zapisu – wybierz "save_note" albo "add_calendar" (wydarzenie z terminem)
+  i weź pod uwagę obie części
 
 Dla "add_calendar" wyekstrahuj dostępne pola kalendarza.
 Data powinna być w formacie YYYY-MM-DD jeśli możliwa, inaczej jako opis słowny.
@@ -92,7 +95,7 @@ async def classify_intent(state: NotebookState) -> dict:
     Wejście:  state.transcription
     Wyjście:  state.intent + pola kalendarza
     """
-    if state.error:
+    if state.error or state.intent:  # intencję mógł już ustalić agent dopytań
         return {}
 
     if not state.transcription:
@@ -127,6 +130,6 @@ async def classify_intent(state: NotebookState) -> dict:
 
 def route_intent(state: NotebookState) -> str:
     """Warunkowe krawędzie grafu – routing według intencji."""
-    if state.error:
+    if state.error or state.intent == "cancelled":
         return "respond"
     return state.intent or "unknown"

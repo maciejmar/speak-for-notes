@@ -7,6 +7,8 @@ Topologia:
     │
   transcribe_audio
     │
+  resolve_followup   (odpowiedź na dopytanie → uzupełnia niedokończoną akcję)
+    │
   classify_intent
     │
   ┌─────────────────────────────────────────┐
@@ -33,6 +35,7 @@ Topologia:
 from langgraph.graph import END, START, StateGraph
 
 from backend.agents.calendar_agent import add_to_calendar
+from backend.agents.followup import resolve_followup
 from backend.agents.categorization import categorize_note, route_category
 from backend.agents.intent import classify_intent, route_intent
 from backend.agents.research import research_topic
@@ -48,6 +51,7 @@ def build_graph() -> StateGraph:
 
     # ── Węzły ────────────────────────────────────────────────────────────────
     builder.add_node("transcribe_audio", transcribe_audio)
+    builder.add_node("resolve_followup", resolve_followup)
     builder.add_node("classify_intent", classify_intent)
     builder.add_node("categorize_note", categorize_note)
     builder.add_node("research_topic", research_topic)
@@ -58,7 +62,8 @@ def build_graph() -> StateGraph:
 
     # ── Krawędzie stałe ──────────────────────────────────────────────────────
     builder.add_edge(START, "transcribe_audio")
-    builder.add_edge("transcribe_audio", "classify_intent")
+    builder.add_edge("transcribe_audio", "resolve_followup")
+    builder.add_edge("resolve_followup", "classify_intent")
 
     # ── Routing wg intencji ──────────────────────────────────────────────────
     builder.add_conditional_edges(
@@ -82,6 +87,7 @@ def build_graph() -> StateGraph:
             "task": "save_note_node",
             "event": "save_note_node",
             "general": "save_note_node",
+            "clarify": "generate_response",  # agent dopytuje, nic nie zapisujemy
         },
     )
 

@@ -1,7 +1,7 @@
 import { Injectable, OnDestroy } from '@angular/core';
 import { BehaviorSubject, Observable, Subject } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { WsMessage, WsResult } from '../models/notebook.models';
+import { WsMessage, WsResult, WakeWordType } from '../models/notebook.models';
 
 @Injectable({ providedIn: 'root' })
 export class WebSocketService implements OnDestroy {
@@ -56,7 +56,7 @@ export class WebSocketService implements OnDestroy {
     }
   }
 
-  sendAudio(audioBlob: Blob, wakeWord: 'save' | 'respond'): Promise<void> {
+  sendAudio(audioBlob: Blob, wakeWord: WakeWordType): Promise<void> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => {

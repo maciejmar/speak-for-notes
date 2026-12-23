@@ -87,7 +87,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
               <mat-icon>calendar_month</mat-icon>
               <span class="tab-label">Kalendarz</span>
             </ng-template>
-            <app-calendar-view></app-calendar-view>
+            <app-calendar-view #calendarView></app-calendar-view>
           </mat-tab>
 
           <mat-tab>
@@ -114,6 +114,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
 export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('recorder') recorderRef!: VoiceRecorderComponent;
   @ViewChild('notesList') notesListRef!: NotesListComponent;
+  @ViewChild('calendarView') calendarRef!: CalendarViewComponent;
 
   entries: ConversationEntry[] = [];
   status: AppStatus = 'idle';
@@ -189,7 +190,10 @@ export class AppComponent implements OnInit, OnDestroy {
 
       // Odśwież listę notatek po zapisie
       if (msg.intent === 'save_note' || msg.intent === 'add_calendar') {
-        setTimeout(() => this.notesListRef?.loadNotes(), 500);
+        setTimeout(() => {
+          this.notesListRef?.loadNotes();
+          this.calendarRef?.load();
+        }, 500);
       }
 
       this.clearProcessingTimeout();
@@ -197,10 +201,13 @@ export class AppComponent implements OnInit, OnDestroy {
 
       // Wróć do nasłuchiwania dopiero po odczytaniu odpowiedzi – inaczej
       // mikrofon słyszałby syntezator mowy.
+      // Gdy agent zadał pytanie – od razu nasłuchuj odpowiedzi (bez hasła).
+      const next = () =>
+        msg.awaiting_reply ? this.voice.listenForReply() : this.voice.resume();
       if (msg.audio) {
-        this.audioPlayer.playBase64(msg.audio).then(() => this.voice.resume());
+        this.audioPlayer.playBase64(msg.audio).then(next);
       } else {
-        this.voice.resume();
+        next();
       }
     }
   }

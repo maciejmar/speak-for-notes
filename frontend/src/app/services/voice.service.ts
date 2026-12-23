@@ -23,6 +23,7 @@ interface SpeechWindow {
 const VAD_SILENCE_THRESHOLD = 0.01;   // próg głośności poniżej którego = cisza
 const VAD_SILENCE_DURATION_MS = 2000; // 2s ciszy → zatrzymaj nagranie
 const VAD_MAX_DURATION_MS = 30_000;   // max 30s nagrania
+const FOLLOWUP_WAIT_MS = 8_000;       // czas na rozpoczęcie odpowiedzi na pytanie agenta
 
 @Injectable({ providedIn: 'root' })
 export class VoiceService implements OnDestroy {
@@ -114,6 +115,25 @@ export class VoiceService implements OnDestroy {
     if (!this.isListening$.value || this.isRecording$.value || this.recordingPending) return;
     this._setListeningStatus();
     this._scheduleRestart(300);
+  }
+
+  /**
+   * Agent zadał pytanie – nagraj odpowiedź bez hasła aktywującego.
+   * Jeśli użytkownik nic nie powie w ciągu FOLLOWUP_WAIT_MS, wracamy do
+   * zwykłego nasłuchiwania na hasło.
+   */
+  listenForReply(): void {
+    this.paused = false;
+    if (!this.isListening$.value || this.isRecording$.value || this.recordingPending) {
+      this.resume();
+      return;
+    }
+    this.activeWakeWord = 'followup';
+    this.recordingPending = true;
+    this._clearRestart();
+    this._stopRecognition();
+    this.statusMsg$.next('Słucham odpowiedzi...');
+    void this._startRecording();
   }
 
   private _setListeningStatus(): void {
@@ -305,12 +325,23 @@ export class VoiceService implements OnDestroy {
   private _startVad(): void {
     const dataArray = new Float32Array(this.analyser!.fftSize);
     let silenceStart: number | null = null;
+    let heardSpeech = false;
+    const isFollowup = this.activeWakeWord === 'followup';
+
+    // Odpowiedź na pytanie: bez mowy przez kilka sekund → rezygnujemy (bez wysyłania)
+    if (isFollowup) {
+      this.vadTimer = setTimeout(() => {
+        if (!heardSpeech) this._stopRecording(false);
+      }, FOLLOWUP_WAIT_MS);
+    }
 
     this.vadInterval = setInterval(() => {
       this.analyser!.getFloatTimeDomainData(dataArray);
       const rms = Math.sqrt(dataArray.reduce((s, v) => s + v * v, 0) / dataArray.length);
 
       if (rms < VAD_SILENCE_THRESHOLD) {
+        // Przy odpowiedzi na pytanie cisza liczy się dopiero, gdy użytkownik zaczął mówić
+        if (isFollowup && !heardSpeech) return;
         if (silenceStart === null) silenceStart = Date.now();
         else if (Date.now() - silenceStart > VAD_SILENCE_DURATION_MS) {
           // 2 sekundy ciszy → zatrzymaj nagranie
@@ -318,6 +349,7 @@ export class VoiceService implements OnDestroy {
         }
       } else {
         silenceStart = null; // mowa wykryta → resetuj licznik ciszy
+        heardSpeech = true;
       }
     }, 100);
 

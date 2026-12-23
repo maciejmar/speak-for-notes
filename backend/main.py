@@ -74,6 +74,8 @@ app.add_middleware(
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
     conversation_messages: list = []
+    # Niedokończona akcja (agent dopytał) – czeka na odpowiedź „followup”
+    pending_action: dict | None = None
 
     try:
         while True:
@@ -99,10 +101,14 @@ async def websocket_endpoint(websocket: WebSocket):
                 await _send_status(websocket, "Transkrybuję nagranie...")
 
                 # Uruchom graf LangGraph
+                if wake_word not in ("save", "respond", "followup"):
+                    wake_word = "save"
                 initial_state = NotebookState(
                     audio_data=audio_bytes,
                     wake_word_type=wake_word,
                     messages=conversation_messages,
+                    # Nowe polecenie z hasłem porzuca niedokończoną akcję
+                    pending_action=pending_action if wake_word == "followup" else None,
                 )
 
                 try:
@@ -136,8 +142,9 @@ async def websocket_endpoint(websocket: WebSocket):
                 # LangGraph zwraca dict (AddableValuesDict), nie obiekt NotebookState
                 fs = final_state if isinstance(final_state, dict) else final_state.__dict__
 
-                # Zaktualizuj historię konwersacji
-                conversation_messages = list(fs.get("messages", []))
+                # Zaktualizuj historię konwersacji (ostatnie 20 wypowiedzi)
+                conversation_messages = list(fs.get("messages", []))[-20:]
+                pending_action = fs.get("pending_action")
 
                 # Odpowiedź
                 tts_audio = fs.get("tts_audio")
@@ -149,6 +156,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     "response_text": fs.get("response_text"),
                     "saved_id": fs.get("saved_id"),
                     "enrichment": fs.get("enrichment"),
+                    "awaiting_reply": bool(fs.get("awaiting_reply")),
                     "audio": base64.b64encode(tts_audio).decode() if tts_audio else None,
                     "error": fs.get("error"),
                 }
@@ -157,6 +165,7 @@ async def websocket_endpoint(websocket: WebSocket):
             # ── Reset konwersacji ────────────────────────────────────────────
             elif msg_type == "reset":
                 conversation_messages = []
+                pending_action = None
                 await websocket.send_text(
                     json.dumps({"type": "status", "message": "Rozmowa zresetowana."})
                 )
@@ -175,6 +184,7 @@ async def websocket_endpoint(websocket: WebSocket):
 # Status wysyłany po zakończeniu danego węzła – opisuje następny krok.
 _NEXT_STEP_STATUS: dict[str, str] = {
     "transcribe_audio": "Rozpoznaję intencję...",
+    "resolve_followup": "Rozpoznaję intencję...",
     "classify_intent": "Przetwarzam polecenie...",
     "categorize_note": "Zapisuję notatkę...",
     "research_topic": "Zapisuję notatkę...",
