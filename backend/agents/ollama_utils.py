@@ -194,7 +194,7 @@ def _record_cost(agent_name: str, usage: dict | None) -> None:
     })
     settings.costs_file.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    logger.info("Koszt fallbacku (%s, %s): $%.6f", agent_name, model, cost)
+    logger.info("Koszt OpenAI (%s, %s): $%.6f", agent_name, model, cost)
 
 
 def get_cost_summary() -> dict:
