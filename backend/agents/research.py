@@ -4,12 +4,10 @@ Agent badawczy – wzbogaca notatki kategorii „thought" informacjami z interne
 Używa narzędzia MCP web_search do wyszukiwania informacji.
 """
 
-from langchain_ollama import ChatOllama
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from backend.agents.ollama_utils import get_ollama_model, invoke_with_fallback
+from backend.agents.ollama_utils import invoke_llm
 from backend.agents.tools_registry import get_tool
-from backend.config import settings
 from backend.graph.state import NotebookState
 
 _SYSTEM_PROMPT = """Jesteś asystentem badawczym. Na podstawie wyników wyszukiwania
@@ -39,12 +37,6 @@ async def research_topic(state: NotebookState) -> dict:
         )
 
         # Streść wyniki
-        primary = ChatOllama(
-            model=await get_ollama_model(),
-            base_url=settings.ollama_base_url,
-            temperature=0.3,
-        )
-
         messages = [
             SystemMessage(content=_SYSTEM_PROMPT),
             HumanMessage(
@@ -55,8 +47,8 @@ async def research_topic(state: NotebookState) -> dict:
             ),
         ]
 
-        response = await invoke_with_fallback(
-            primary, messages, temperature=0.3, agent_name="research"
+        response = await invoke_llm(
+            messages, temperature=0.3, agent_name="research"
         )
         enrichment = response.content.strip()
 

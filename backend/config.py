@@ -1,4 +1,7 @@
 from pathlib import Path
+from typing import Literal
+
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,14 +11,20 @@ class Settings(BaseSettings):
     # API Keys
     openai_api_key: str = ""
 
+    # LLM – który dostawca jest główny; drugi służy jako fallback
+    llm_primary: Literal["openai", "ollama"] = "openai"
+
+    # OpenAI (FALLBACK_MODEL – stara nazwa zmiennej, nadal akceptowana)
+    openai_model: str = Field(
+        "gpt-4o-mini", validation_alias=AliasChoices("openai_model", "fallback_model")
+    )
+    openai_timeout: float = 20.0
+
     # Ollama
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
-    # Po ilu sekundach odpowiedzi z Ollamy przełączyć się na fallback
+    # Po ilu sekundach odpowiedzi z Ollamy przełączyć się na drugiego dostawcę
     ollama_timeout: float = 20.0
-
-    # Fallback (gdy Ollama zawiedzie – błąd połączenia, brak modelu, timeout)
-    fallback_model: str = "gpt-4o-mini"
 
     # Qdrant
     qdrant_host: str = "localhost"

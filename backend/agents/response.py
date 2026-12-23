@@ -8,11 +8,9 @@ Dla save/calendar:    potwierdzenie z TTS
 import io
 
 from gtts import gTTS
-from langchain_ollama import ChatOllama
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from backend.agents.ollama_utils import get_ollama_model, invoke_with_fallback
-from backend.config import settings
+from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import NotebookState
 from backend.rag.retriever import get_rag_context
 
@@ -52,12 +50,6 @@ async def generate_response(state: NotebookState) -> dict:
         # RAG – pobierz powiązane notatki
         rag_context = await get_rag_context(state.transcription, k=4)
 
-        primary = ChatOllama(
-            model=await get_ollama_model(),
-            base_url=settings.ollama_base_url,
-            temperature=0.7,
-        )
-
         system_msg = SystemMessage(
             content=f"{_RESPOND_SYSTEM}\n\n"
             f"Twoje notatki użytkownika (kontekst RAG):\n{rag_context}"
@@ -67,8 +59,8 @@ async def generate_response(state: NotebookState) -> dict:
         history = list(state.messages[-6:]) if state.messages else []
 
         messages = [system_msg, *history, HumanMessage(content=state.transcription)]
-        response = await invoke_with_fallback(
-            primary, messages, temperature=0.7, agent_name="response"
+        response = await invoke_llm(
+            messages, temperature=0.7, agent_name="response"
         )
 
         return {"response_text": response.content.strip()}

@@ -31,7 +31,7 @@ const AGENT_LABELS: Record<string, string> = {
       <ng-container *ngIf="!loading && summary as s">
         <div *ngIf="s.total_calls === 0" class="empty-state">
           <mat-icon>check_circle</mat-icon>
-          <p>Brak kosztów. Lokalna Ollama obsługuje wszystko sama —<br>fallback na {{ s.model }} jeszcze nie był potrzebny.</p>
+          <p>Brak kosztów – nie było jeszcze wywołań<br>płatnego modelu {{ s.model }}.</p>
         </div>
 
         <ng-container *ngIf="s.total_calls > 0">
@@ -39,7 +39,7 @@ const AGENT_LABELS: Record<string, string> = {
             <mat-card-content>
               <div class="total-amount">{{ s.total_cost_usd | number:'1.4-6' }} USD</div>
               <div class="total-sub">
-                {{ s.total_calls }} wywołań fallbacku ({{ s.model }}) ·
+                {{ s.total_calls }} wywołań {{ s.model }} ·
                 {{ s.total_input_tokens }} tok. wej. / {{ s.total_output_tokens }} tok. wyj.
               </div>
             </mat-card-content>

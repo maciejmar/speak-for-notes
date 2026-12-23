@@ -10,11 +10,9 @@ Kategorie:
   general  – nie pasuje do innych kategorii
 """
 
-from langchain_ollama import ChatOllama
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from backend.agents.ollama_utils import get_ollama_model, invoke_with_fallback
-from backend.config import settings
+from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import CategoryResult, NotebookState
 
 _SYSTEM_PROMPT = """Jesteś asystentem kategoryzującym notatki głosowe w języku polskim.
@@ -50,19 +48,13 @@ async def categorize_note(state: NotebookState) -> dict:
         return {}
 
     try:
-        primary = ChatOllama(
-            model=await get_ollama_model(),
-            base_url=settings.ollama_base_url,
-            temperature=0,
-        ).with_structured_output(CategoryResult, method="json_schema")
-
         messages = [
             SystemMessage(content=_SYSTEM_PROMPT),
             HumanMessage(content=f"Treść do skategoryzowania: {state.transcription}"),
         ]
 
-        result: CategoryResult = await invoke_with_fallback(
-            primary, messages, schema=CategoryResult, agent_name="categorization"
+        result: CategoryResult = await invoke_llm(
+            messages, schema=CategoryResult, agent_name="categorization"
         )
 
         return {

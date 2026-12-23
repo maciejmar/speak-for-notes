@@ -1,8 +1,10 @@
-"""Rozwiązywanie nazwy modelu Ollama – sprawdza, czy skonfigurowany model jest
-zainstalowany, a jeśli nie, używa dostępnego zamiennika zamiast wywalać błąd.
+"""Wywołania LLM z fallbackiem między OpenAI a lokalną Ollamą.
 
-Zawiera też fallback na płatny model API (gdy Ollama zawiedzie) razem
-ze śledzeniem kosztów tych wywołań.
+- invoke_llm() – główny punkt wejścia dla agentów; kolejność dostawców
+  ustala settings.llm_primary ("openai" lub "ollama").
+- Rozwiązywanie nazwy modelu Ollama – jeśli skonfigurowany model nie jest
+  zainstalowany, używany jest dostępny zamiennik.
+- Śledzenie kosztów wywołań OpenAI (data/costs.json).
 """
 
 import asyncio
@@ -14,6 +16,7 @@ from typing import Any, TypeVar
 
 from langchain_core.messages import BaseMessage
 from langchain_core.runnables import Runnable
+from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 import httpx
@@ -90,17 +93,47 @@ async def get_ollama_model() -> str:
     return _resolved_model
 
 
-def get_fallback_llm(temperature: float = 0) -> ChatOpenAI:
-    """Tani model API (OpenAI) używany, gdy lokalna Ollama zawiedzie."""
-    return ChatOpenAI(
-        model=settings.fallback_model,
+def _ollama_chat(model: str, temperature: float, schema: type[BaseModel] | None) -> Runnable:
+    chat = ChatOllama(model=model, base_url=settings.ollama_base_url, temperature=temperature)
+    return chat.with_structured_output(schema, method="json_schema") if schema else chat
+
+
+async def _invoke_ollama(
+    messages: list[BaseMessage], schema: type[T] | None, temperature: float
+) -> Any:
+    if _ollama_is_down():
+        raise ConnectionError("Ollama oznaczona jako niedostępna")
+    llm = _ollama_chat(await get_ollama_model(), temperature, schema)
+    try:
+        return await asyncio.wait_for(llm.ainvoke(messages), timeout=settings.ollama_timeout)
+    except (asyncio.TimeoutError, ConnectionError, httpx.TransportError):
+        _mark_ollama_down()
+        raise
+
+
+async def _invoke_openai(
+    messages: list[BaseMessage], schema: type[T] | None, temperature: float, agent_name: str
+) -> Any:
+    chat = ChatOpenAI(
+        model=settings.openai_model,
         api_key=settings.openai_api_key,
         temperature=temperature,
+        timeout=settings.openai_timeout,
+        max_retries=1,
     )
+    if schema is not None:
+        raw_result = await chat.with_structured_output(schema, include_raw=True).ainvoke(messages)
+        _record_cost(agent_name, raw_result["raw"].usage_metadata)
+        if raw_result.get("parsing_error") or raw_result["parsed"] is None:
+            raise ValueError(f"Niepoprawna odpowiedź strukturalna: {raw_result.get('parsing_error')}")
+        return raw_result["parsed"]
+
+    response = await chat.ainvoke(messages)
+    _record_cost(agent_name, response.usage_metadata)
+    return response
 
 
-async def invoke_with_fallback(
-    primary: Runnable,
+async def invoke_llm(
     messages: list[BaseMessage],
     *,
     schema: type[T] | None = None,
@@ -108,41 +141,39 @@ async def invoke_with_fallback(
     agent_name: str = "",
 ) -> Any:
     """
-    Wywołaj primary (Ollama). Jeśli zawiedzie, przełącz na tani model API
-    i zapisz koszt tego wywołania (koszt lokalnej Ollamy = 0, więc nie
-    ma czego liczyć przy sukcesie).
+    Wywołaj LLM: najpierw dostawcę głównego (settings.llm_primary), a gdy
+    zawiedzie – drugiego. Domyślnie OpenAI jest główny (szybki, nie zajmuje
+    RAM/VRAM serwera), a lokalna Ollama służy jako zapas na wypadek awarii.
+
+    Zwraca obiekt schema (gdy podany) albo wiadomość AIMessage.
+    Koszt liczony jest dla każdego wywołania OpenAI (Ollama = 0).
     """
-    if _ollama_is_down():
-        logger.info("Ollama niedostępna – '%s' od razu na %s", agent_name, settings.fallback_model)
-    else:
-        try:
-            return await asyncio.wait_for(primary.ainvoke(messages), timeout=settings.ollama_timeout)
-        except Exception as e:
-            if isinstance(e, (asyncio.TimeoutError, ConnectionError, httpx.TransportError)):
-                _mark_ollama_down()
-            logger.warning(
-                "Ollama zawiodła w '%s' (%s: %s) – fallback na %s",
-                agent_name, type(e).__name__, e, settings.fallback_model,
-            )
+    async def openai() -> Any:
+        return await _invoke_openai(messages, schema, temperature, agent_name)
 
-    fallback_chat = get_fallback_llm(temperature=temperature)
+    async def ollama() -> Any:
+        return await _invoke_ollama(messages, schema, temperature)
 
-    if schema is not None:
-        fallback = fallback_chat.with_structured_output(schema, include_raw=True)
-        raw_result = await fallback.ainvoke(messages)
-        _record_cost(agent_name, raw_result["raw"].usage_metadata)
-        return raw_result["parsed"]
+    providers = [("ollama", ollama), ("openai", openai)]
+    if settings.llm_primary != "ollama":
+        providers.reverse()
 
-    response = await fallback_chat.ainvoke(messages)
-    _record_cost(agent_name, response.usage_metadata)
-    return response
+    (first_name, first), (second_name, second) = providers
+    try:
+        return await first()
+    except Exception as e:
+        logger.warning(
+            "%s zawiódł w '%s' (%s: %s) – przełączam na %s",
+            first_name, agent_name, type(e).__name__, e, second_name,
+        )
+    return await second()
 
 
 def _record_cost(agent_name: str, usage: dict | None) -> None:
     if not usage:
         return
 
-    model = settings.fallback_model
+    model = settings.openai_model
     price = _PRICING.get(model, {"input": 0.15, "output": 0.60})
     input_tokens = usage.get("input_tokens", 0)
     output_tokens = usage.get("output_tokens", 0)
@@ -176,7 +207,7 @@ def get_cost_summary() -> dict:
             "total_output_tokens": 0,
             "by_agent": {},
             "recent": [],
-            "model": settings.fallback_model,
+            "model": settings.openai_model,
         }
 
     entries: list[dict] = json.loads(settings.costs_file.read_text(encoding="utf-8"))
@@ -196,5 +227,5 @@ def get_cost_summary() -> dict:
         "total_output_tokens": sum(e["output_tokens"] for e in entries),
         "by_agent": by_agent,
         "recent": list(reversed(entries[-20:])),
-        "model": settings.fallback_model,
+        "model": settings.openai_model,
     }
