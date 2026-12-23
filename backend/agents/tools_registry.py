@@ -6,6 +6,7 @@ jako subprocess (transport stdio) i importowania narzędzi jako
 LangChain tools.
 """
 
+import os
 import sys
 from contextlib import AsyncExitStack
 from typing import Any
@@ -25,7 +26,10 @@ def get_mcp_server_config() -> dict[str, Any]:
             "command": sys.executable,
             "args": ["-m", "backend.mcp.server"],
             "transport": "stdio",
-            "env": None,
+            # Przekaż całe środowisko: bez tego podproces dostaje tylko HOME i PATH
+            # (brak OPENAI_API_KEY i QDRANT_HOST z docker-compose → zapis do Qdrant
+            # po cichu się nie udawał).
+            "env": dict(os.environ),
         }
     }
 

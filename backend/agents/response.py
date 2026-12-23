@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import NotebookState
-from backend.rag.retriever import get_rag_context
+from backend.rag.retriever import get_rag_context, notes_overview
 
 _RESPOND_SYSTEM = """Jesteś inteligentnym asystentem głosowym „Notatnik". Rozmawiasz
 po polsku. Masz dostęp do notatek użytkownika i odpowiadasz na jego pytania.
@@ -20,6 +20,8 @@ po polsku. Masz dostęp do notatek użytkownika i odpowiadasz na jego pytania.
 Zasady:
 - Odpowiedzi powinny być zwięzłe (2–4 zdania), klarowne, przydatne
 - Jeśli odpowiedź pochodzi z notatek, wspomnij o tym naturalnie
+- Masz pełny spis notatek użytkownika wg kategorii – gdy prosi o przeczytanie
+  notatek z danej kategorii (np. zadań), wymień je wszystkie
 - Mów w pierwszej osobie jako asystent
 - Unikaj technicznego żargonu"""
 
@@ -52,7 +54,8 @@ async def generate_response(state: NotebookState) -> dict:
 
         system_msg = SystemMessage(
             content=f"{_RESPOND_SYSTEM}\n\n"
-            f"Twoje notatki użytkownika (kontekst RAG):\n{rag_context}"
+            f"Spis notatek użytkownika wg kategorii:\n{notes_overview()}\n\n"
+            f"Notatki najbardziej związane z pytaniem (wyszukiwanie semantyczne):\n{rag_context}"
         )
 
         # Dodaj historię rozmowy

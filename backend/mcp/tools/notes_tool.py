@@ -1,6 +1,7 @@
 """Narzędzia MCP do zarządzania notatkami – zapis do JSON + Qdrant."""
 
 import json
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -120,8 +121,9 @@ async def save_note(
             ],
         )
         await client.close()
-    except Exception:
-        pass  # Qdrant niedostępny – kontynuuj z JSON
+    except Exception as e:
+        # Notatka i tak jest w JSON. Log na stderr – stdout to kanał protokołu MCP.
+        print(f"[save_note] Nie udało się zaindeksować notatki {note_id} w Qdrant: {e!r}", file=sys.stderr)
 
     label = CATEGORY_LABELS.get(category, category)
     return f"✅ Notatka zapisana (ID: {note_id}) w kategorii '{label}'"
@@ -154,12 +156,15 @@ async def search_notes_semantic(
                 must=[FieldCondition(key="category", match=MatchValue(value=category))]
             )
 
-        results = await client.search(
-            collection_name=settings.qdrant_collection,
-            query_vector=query_embedding,
-            limit=limit,
-            query_filter=search_filter,
-        )
+        results = (
+            await client.query_points(
+                collection_name=settings.qdrant_collection,
+                query=query_embedding,
+                limit=limit,
+                query_filter=search_filter,
+                with_payload=True,
+            )
+        ).points
         await client.close()
 
         if not results:
