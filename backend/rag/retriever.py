@@ -5,6 +5,10 @@ Pipeline:
   zapytanie użytkownika → embedding → Qdrant search → formatowanie kontekstu
 """
 
+import asyncio
+import logging
+import time
+
 from langchain_core.documents import Document
 from langchain_qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient
@@ -12,10 +16,18 @@ from qdrant_client import QdrantClient
 from backend.config import settings
 from backend.rag.embeddings import get_embeddings
 
+logger = logging.getLogger(__name__)
 
-def _get_vector_store() -> QdrantVectorStore:
-    """Utwórz połączenie z kolekcją Qdrant przez LangChain."""
-    client = QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port)
+# Gdy Qdrant nie działa, nie próbujemy łączyć się przy każdym zapytaniu –
+# nieudane połączenie kosztowało ~10 s na każdą odpowiedź.
+_QDRANT_DOWN_TTL_S = 30.0
+_qdrant_down_until: float = 0.0
+_store: QdrantVectorStore | None = None
+
+
+def _create_vector_store() -> QdrantVectorStore:
+    """Utwórz połączenie z kolekcją Qdrant przez LangChain (blokujące)."""
+    client = QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port, timeout=5)
     return QdrantVectorStore(
         client=client,
         collection_name=settings.qdrant_collection,
@@ -23,6 +35,23 @@ def _get_vector_store() -> QdrantVectorStore:
         content_payload_key="content",
         metadata_payload_key="metadata",
     )
+
+
+async def _get_vector_store() -> QdrantVectorStore | None:
+    """Zwróć (cache'owany) vector store albo None, gdy Qdrant jest niedostępny."""
+    global _store, _qdrant_down_until
+    if _store is not None:
+        return _store
+    if time.monotonic() < _qdrant_down_until:
+        return None
+    try:
+        # Konstruktor łączy się synchronicznie z Qdrant – nie blokuj pętli zdarzeń.
+        _store = await asyncio.to_thread(_create_vector_store)
+        return _store
+    except Exception as e:
+        _qdrant_down_until = time.monotonic() + _QDRANT_DOWN_TTL_S
+        logger.warning("Qdrant niedostępny (%s) – RAG pominięty na %.0fs", e, _QDRANT_DOWN_TTL_S)
+        return None
 
 
 async def retrieve_relevant_notes(
@@ -41,8 +70,11 @@ async def retrieve_relevant_notes(
     Returns:
         Lista dokumentów LangChain z treścią i metadanymi.
     """
+    store = await _get_vector_store()
+    if store is None:
+        return []
+
     try:
-        store = _get_vector_store()
 
         if category_filter:
             docs = await store.asimilarity_search(
@@ -55,7 +87,8 @@ async def retrieve_relevant_notes(
 
         return docs
 
-    except Exception:
+    except Exception as e:
+        logger.warning("Błąd wyszukiwania RAG: %s", e)
         return []
 
 

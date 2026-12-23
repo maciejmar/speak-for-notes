@@ -5,8 +5,10 @@ Zawiera też fallback na płatny model API (gdy Ollama zawiedzie) razem
 ze śledzeniem kosztów tych wywołań.
 """
 
+import asyncio
 import json
 import logging
+import time
 from datetime import datetime
 from typing import Any, TypeVar
 
@@ -30,19 +32,37 @@ _PRICING: dict[str, dict[str, float]] = {
 
 _resolved_model: str | None = None
 
+# Gdy Ollama nie odpowiada, zapamiętujemy to na chwilę – inaczej każde wywołanie
+# LLM czeka kilka sekund na nieudane połączenie (na Windows ~2 s na próbę),
+# a w jednym przebiegu grafu takich wywołań jest kilka.
+_OLLAMA_DOWN_TTL_S = 60.0
+_ollama_down_until: float = 0.0
+
+
+def _ollama_is_down() -> bool:
+    return time.monotonic() < _ollama_down_until
+
+
+def _mark_ollama_down() -> None:
+    global _ollama_down_until
+    _ollama_down_until = time.monotonic() + _OLLAMA_DOWN_TTL_S
+
 
 async def get_ollama_model() -> str:
     """Zwraca nazwę modelu do użycia z Ollamą – wynik cache'owany na cały proces."""
     global _resolved_model
     if _resolved_model is not None:
         return _resolved_model
+    if _ollama_is_down():
+        return settings.ollama_model
 
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=3.0) as client:
             resp = await client.get(f"{settings.ollama_base_url}/api/tags")
             resp.raise_for_status()
             models = resp.json().get("models", [])
     except Exception:
+        _mark_ollama_down()
         logger.warning(
             "Nie udało się pobrać listy modeli z Ollamy (%s) – używam skonfigurowanego '%s'",
             settings.ollama_base_url,
@@ -92,22 +112,30 @@ async def invoke_with_fallback(
     i zapisz koszt tego wywołania (koszt lokalnej Ollamy = 0, więc nie
     ma czego liczyć przy sukcesie).
     """
-    try:
-        return await primary.ainvoke(messages)
-    except Exception as e:
-        logger.warning("Ollama zawiodła w '%s' (%s) – fallback na %s", agent_name, e, settings.fallback_model)
+    if _ollama_is_down():
+        logger.info("Ollama niedostępna – '%s' od razu na %s", agent_name, settings.fallback_model)
+    else:
+        try:
+            return await asyncio.wait_for(primary.ainvoke(messages), timeout=settings.ollama_timeout)
+        except Exception as e:
+            if isinstance(e, (asyncio.TimeoutError, ConnectionError, httpx.TransportError)):
+                _mark_ollama_down()
+            logger.warning(
+                "Ollama zawiodła w '%s' (%s: %s) – fallback na %s",
+                agent_name, type(e).__name__, e, settings.fallback_model,
+            )
 
-        fallback_chat = get_fallback_llm(temperature=temperature)
+    fallback_chat = get_fallback_llm(temperature=temperature)
 
-        if schema is not None:
-            fallback = fallback_chat.with_structured_output(schema, include_raw=True)
-            raw_result = await fallback.ainvoke(messages)
-            _record_cost(agent_name, raw_result["raw"].usage_metadata)
-            return raw_result["parsed"]
+    if schema is not None:
+        fallback = fallback_chat.with_structured_output(schema, include_raw=True)
+        raw_result = await fallback.ainvoke(messages)
+        _record_cost(agent_name, raw_result["raw"].usage_metadata)
+        return raw_result["parsed"]
 
-        response = await fallback_chat.ainvoke(messages)
-        _record_cost(agent_name, response.usage_metadata)
-        return response
+    response = await fallback_chat.ainvoke(messages)
+    _record_cost(agent_name, response.usage_metadata)
+    return response
 
 
 def _record_cost(agent_name: str, usage: dict | None) -> None:

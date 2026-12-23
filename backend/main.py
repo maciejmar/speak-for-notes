@@ -106,11 +106,21 @@ async def websocket_endpoint(websocket: WebSocket):
                 )
 
                 try:
-                    final_state: NotebookState = await asyncio.wait_for(
-                        notebook_graph.ainvoke(initial_state),
-                        timeout=60.0,
-                    )
-                except asyncio.TimeoutError:
+                    final_state: dict = {}
+                    async with asyncio.timeout(60.0):
+                        # Strumieniuj graf, żeby użytkownik widział, na jakim
+                        # etapie jest przetwarzanie (a nie tylko „Transkrybuję...”).
+                        async for mode, chunk in notebook_graph.astream(
+                            initial_state, stream_mode=["updates", "values"]
+                        ):
+                            if mode == "values":
+                                final_state = chunk
+                                continue
+                            for node in chunk:
+                                status = _NEXT_STEP_STATUS.get(node)
+                                if status:
+                                    await _send_status(websocket, status)
+                except TimeoutError:
                     logger.error("Graf przekroczył limit czasu 60s.")
                     await websocket.send_text(
                         json.dumps({"type": "error", "message": "Przekroczono limit czasu przetwarzania (60s). Spróbuj ponownie."})
@@ -160,6 +170,18 @@ async def websocket_endpoint(websocket: WebSocket):
         logger.info("Klient WebSocket rozłączony.")
     except Exception as e:
         logger.error(f"Błąd WebSocket: {e}", exc_info=True)
+
+
+# Status wysyłany po zakończeniu danego węzła – opisuje następny krok.
+_NEXT_STEP_STATUS: dict[str, str] = {
+    "transcribe_audio": "Rozpoznaję intencję...",
+    "classify_intent": "Przetwarzam polecenie...",
+    "categorize_note": "Zapisuję notatkę...",
+    "research_topic": "Zapisuję notatkę...",
+    "save_note_node": "Przygotowuję odpowiedź...",
+    "add_to_calendar": "Przygotowuję odpowiedź...",
+    "generate_response": "Generuję mowę...",
+}
 
 
 async def _send_status(websocket: WebSocket, message: str) -> None:

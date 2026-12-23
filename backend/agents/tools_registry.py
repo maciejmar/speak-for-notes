@@ -7,12 +7,15 @@ LangChain tools.
 """
 
 import sys
+from contextlib import AsyncExitStack
 from typing import Any
 
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from langchain_mcp_adapters.tools import load_mcp_tools
 
 _mcp_client: MultiServerMCPClient | None = None
+_exit_stack: AsyncExitStack | None = None
 _tools: dict[str, BaseTool] = {}
 
 
@@ -29,18 +32,31 @@ def get_mcp_server_config() -> dict[str, Any]:
 
 async def init_mcp_tools() -> MultiServerMCPClient:
     """Uruchom klient MCP i załaduj narzędzia. Wywołaj przy starcie FastAPI."""
-    global _mcp_client, _tools
+    global _mcp_client, _exit_stack, _tools
 
     _mcp_client = MultiServerMCPClient(get_mcp_server_config())
-    tools_list: list[BaseTool] = await _mcp_client.get_tools()
+
+    # Stała sesja: bez niej każde wywołanie narzędzia uruchamia nowy
+    # podproces serwera MCP (~2 s narzutu na każde wywołanie).
+    _exit_stack = AsyncExitStack()
+    try:
+        session = await _exit_stack.enter_async_context(_mcp_client.session("notebook"))
+        tools_list: list[BaseTool] = await load_mcp_tools(session, server_name="notebook")
+    except BaseException:
+        await _exit_stack.aclose()
+        _exit_stack = None
+        raise
     _tools = {tool.name: tool for tool in tools_list}
 
     return _mcp_client
 
 
 async def close_mcp_client() -> None:
-    """Wyczyść referencję klienta MCP przy zatrzymaniu aplikacji."""
-    global _mcp_client, _tools
+    """Zamknij sesję MCP (i podproces serwera) przy zatrzymaniu aplikacji."""
+    global _mcp_client, _exit_stack, _tools
+    if _exit_stack is not None:
+        await _exit_stack.aclose()
+    _exit_stack = None
     _mcp_client = None
     _tools = {}
 
