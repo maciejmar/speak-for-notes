@@ -120,6 +120,7 @@ export class AppComponent implements OnInit, OnDestroy {
   processingMsg = 'Przetwarzam...';
 
   private subs = new Subscription();
+  private processingTimeout: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private ws: WebSocketService,
@@ -135,7 +136,11 @@ export class AppComponent implements OnInit, OnDestroy {
     this.subs.add(
       this.ws.isConnected$.subscribe((c) => {
         this.recorderRef?.setWsStatus(c);
-        if (!c) this.snack.open('Reconnecting...', '', { duration: 2000 });
+        if (!c) {
+          this.snack.open('Reconnecting...', '', { duration: 2000 });
+          // Odpowiedź na wysłane nagranie już nie przyjdzie – nie blokuj nasłuchiwania
+          if (this.status === 'processing') this.finishProcessing();
+        }
       })
     );
 
@@ -148,11 +153,17 @@ export class AppComponent implements OnInit, OnDestroy {
     this.subs.add(
       this.voice.voiceEvent.subscribe(async ({ wakeWord, audioBlob }) => {
         this.setStatus('processing', 'Transkrybuję nagranie...');
+        // Zabezpieczenie: backend ma limit 60 s – po 90 s bez odpowiedzi odblokuj UI
+        this.clearProcessingTimeout();
+        this.processingTimeout = setTimeout(() => {
+          this.snack.open('Brak odpowiedzi serwera.', 'OK', { duration: 4000 });
+          this.finishProcessing();
+        }, 90_000);
         try {
           await this.ws.sendAudio(audioBlob, wakeWord);
         } catch {
           this.snack.open('Błąd wysyłania audio.', 'OK', { duration: 3000 });
-          this.setStatus('idle');
+          this.finishProcessing();
         }
       })
     );
@@ -166,7 +177,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
     if (msg.type === 'error') {
       this.snack.open(msg.message ?? 'Błąd serwera', 'OK', { duration: 4000 });
-      this.setStatus('idle');
+      this.finishProcessing();
       return;
     }
 
@@ -176,21 +187,35 @@ export class AppComponent implements OnInit, OnDestroy {
         { timestamp: new Date(), result: msg },
       ];
 
-      if (msg.audio) {
-        this.audioPlayer.playBase64(msg.audio);
-      }
-
       // Odśwież listę notatek po zapisie
       if (msg.intent === 'save_note' || msg.intent === 'add_calendar') {
         setTimeout(() => this.notesListRef?.loadNotes(), 500);
       }
 
+      this.clearProcessingTimeout();
       this.setStatus('idle');
 
-      // Wróć do nasłuchiwania
-      if (!this.voice.isCurrentlyListening) {
-        this.voice.startListening();
+      // Wróć do nasłuchiwania dopiero po odczytaniu odpowiedzi – inaczej
+      // mikrofon słyszałby syntezator mowy.
+      if (msg.audio) {
+        this.audioPlayer.playBase64(msg.audio).then(() => this.voice.resume());
+      } else {
+        this.voice.resume();
       }
+    }
+  }
+
+  /** Zakończ przetwarzanie bez wyniku (błąd, rozłączenie, timeout). */
+  private finishProcessing(): void {
+    this.clearProcessingTimeout();
+    this.setStatus('idle');
+    this.voice.resume();
+  }
+
+  private clearProcessingTimeout(): void {
+    if (this.processingTimeout) {
+      clearTimeout(this.processingTimeout);
+      this.processingTimeout = null;
     }
   }
 
@@ -206,6 +231,8 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.clearProcessingTimeout();
+    this.audioPlayer.stop();
     this.subs.unsubscribe();
     this.ws.disconnect();
   }

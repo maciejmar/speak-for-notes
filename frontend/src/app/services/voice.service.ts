@@ -30,6 +30,9 @@ export class VoiceService implements OnDestroy {
   private mediaRecorder: MediaRecorder | null = null;
   private audioChunks: Blob[] = [];
   private activeWakeWord: WakeWordType | null = null;
+  private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private paused = false;            // przetwarzanie / odtwarzanie odpowiedzi
+  private recordingPending = false;  // hasło wykryte, czekamy na mikrofon
 
   // VAD – detekcja ciszy przez Web Audio API
   private audioContext: AudioContext | null = null;
@@ -68,6 +71,13 @@ export class VoiceService implements OnDestroy {
   }
 
   // ── Nasłuchiwanie na hasło ──────────────────────────────────────────────
+  //
+  // Zasady (Chrome pozwala na jedną aktywną sesję SpeechRecognition naraz):
+  //  - w danej chwili istnieje co najwyżej jedna sesja (this.recognition),
+  //  - zdarzenia starych sesji są ignorowane (porównanie rec === this.recognition),
+  //  - restart sesji planuje wyłącznie _scheduleRestart() (jeden timer),
+  //  - na czas przetwarzania i odtwarzania odpowiedzi nasłuchiwanie jest
+  //    wstrzymane (pause/resume) – mikrofon nie słyszy wtedy syntezatora.
 
   startListening(): void {
     if (!this.supported) {
@@ -76,23 +86,75 @@ export class VoiceService implements OnDestroy {
     }
     if (this.isListening$.value) return;
 
-    this._startRecognition();
     this.isListening$.next(true);
-    this.statusMsg$.next('Nasłuchuję... Powiedz „Notatnik, zapisz" lub „Notatnik, powiedz"');
+    this.paused = false;
+    this._setListeningStatus();
+    this._startRecognition();
   }
 
   stopListening(): void {
-    this.recognition?.abort();
-    this.recognition = null;
     this.isListening$.next(false);
+    this.paused = false;
+    this._clearRestart();
+    this._stopRecognition();
     this._stopRecording(false);
     this.statusMsg$.next('Naciśnij mikrofon, aby aktywować');
   }
 
+  /** Wstrzymaj nasłuchiwanie (przetwarzanie notatki, odtwarzanie odpowiedzi). */
+  pause(): void {
+    this.paused = true;
+    this._clearRestart();
+    this._stopRecognition();
+  }
+
+  /** Wznów nasłuchiwanie – tylko jeśli użytkownik go nie wyłączył. */
+  resume(): void {
+    this.paused = false;
+    if (!this.isListening$.value || this.isRecording$.value || this.recordingPending) return;
+    this._setListeningStatus();
+    this._scheduleRestart(300);
+  }
+
+  private _setListeningStatus(): void {
+    this.statusMsg$.next('Nasłuchuję... Powiedz „Notatnik, zapisz" lub „Notatnik, powiedz"');
+  }
+
+  private _canListen(): boolean {
+    return (
+      this.isListening$.value &&
+      !this.paused &&
+      !this.isRecording$.value &&
+      !this.recordingPending
+    );
+  }
+
+  private _clearRestart(): void {
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+  }
+
+  private _scheduleRestart(delayMs: number): void {
+    this._clearRestart();
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      this._startRecognition();
+    }, delayMs);
+  }
+
+  private _stopRecognition(): void {
+    const rec = this.recognition;
+    this.recognition = null; // od teraz handlery tej sesji są ignorowane
+    rec?.abort();
+  }
+
   private _startRecognition(): void {
+    if (this.recognition || !this._canListen()) return;
+
     const win = window as unknown as SpeechWindow;
     const SpeechRecognitionClass = win.SpeechRecognition ?? win.webkitSpeechRecognition;
-
     if (!SpeechRecognitionClass) return;
 
     const rec: SpeechRecognition = new SpeechRecognitionClass();
@@ -102,6 +164,7 @@ export class VoiceService implements OnDestroy {
     this.recognition = rec;
 
     rec.onresult = (event: SpeechRecognitionEvent) => {
+      if (rec !== this.recognition) return;
       this.zone.run(() => {
         const results = Array.from({ length: event.results.length }, (_, i) => event.results[i]);
         const transcript = results
@@ -114,56 +177,67 @@ export class VoiceService implements OnDestroy {
     };
 
     rec.onerror = (e: SpeechRecognitionErrorEvent) => {
-      // 'aborted' = celowe przerwanie (nagrywanie), ignoruj
-      if (e.error === 'aborted') return;
-      this.zone.run(() => {
-        if (this.isListening$.value && !this.isRecording$.value) {
-          setTimeout(() => this._startRecognition(), 1000);
-        }
-      });
+      if (rec !== this.recognition) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        this.zone.run(() => {
+          this.stopListening();
+          this.statusMsg$.next('Brak dostępu do mikrofonu – zezwól w ustawieniach przeglądarki.');
+        });
+      }
+      // Pozostałe błędy (np. 'no-speech', 'network') – sesja i tak się kończy,
+      // restart zaplanuje onend.
     };
 
     rec.onend = () => {
-      this.zone.run(() => {
-        // Restart nasłuchiwania po zakończeniu nagrania (fix #3 – brak konfliktu)
-        if (this.isListening$.value && !this.isRecording$.value) {
-          setTimeout(() => this._startRecognition(), 300);
-        }
-      });
+      if (rec !== this.recognition) return;
+      this.recognition = null;
+      this.zone.run(() => this._scheduleRestart(300));
     };
 
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      this.recognition = null;
+      this._scheduleRestart(1000);
+    }
   }
 
   // ── Detekcja hasła ──────────────────────────────────────────────────────
 
   private _checkForWakeWord(transcript: string): void {
-    if (this.isRecording$.value) return;
+    if (this.isRecording$.value || this.recordingPending) return;
 
     const isSave = this.WAKE_WORDS_SAVE.some((w) => transcript.includes(w));
     const isRespond = this.WAKE_WORDS_RESPOND.some((w) => transcript.includes(w));
+    if (!isSave && !isRespond) return;
 
-    if (isSave || isRespond) {
-      const type: WakeWordType = isSave ? 'save' : 'respond';
-      this.activeWakeWord = type;
+    const type: WakeWordType = isSave ? 'save' : 'respond';
+    this.activeWakeWord = type;
+    // Od tej chwili blokujemy restart rozpoznawania (getUserMedia jest asynchroniczne)
+    this.recordingPending = true;
+    this._clearRestart();
+    this._stopRecognition();
 
-      // WAŻNE: zatrzymaj Speech Recognition przed startem MediaRecorder (fix #3)
-      this.recognition?.abort();
-      this.recognition = null;
-
-      this.statusMsg$.next(isSave ? 'Słucham... Powiedz notatkę' : 'Słucham... Zadaj pytanie');
-      this._startRecording(type);
-    }
+    this.statusMsg$.next(isSave ? 'Słucham... Powiedz notatkę' : 'Słucham... Zadaj pytanie');
+    void this._startRecording();
   }
 
   // ── Nagrywanie z VAD ────────────────────────────────────────────────────
 
-  private async _startRecording(wakeWord: WakeWordType): Promise<void> {
+  private async _startRecording(): Promise<void> {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+      // Użytkownik wyłączył nasłuchiwanie w trakcie uzyskiwania mikrofonu
+      if (!this.isListening$.value || !this.activeWakeWord) {
+        stream.getTracks().forEach((t) => t.stop());
+        this.recordingPending = false;
+        return;
+      }
+
       this.audioChunks = [];
 
-      // Web Audio API do detekcji ciszy (VAD) (fix #2)
+      // Web Audio API do detekcji ciszy (VAD)
       this.audioContext = new AudioContext();
       const source = this.audioContext.createMediaStreamSource(stream);
       this.analyser = this.audioContext.createAnalyser();
@@ -181,36 +255,36 @@ export class VoiceService implements OnDestroy {
       };
 
       this.mediaRecorder.onstop = () => {
+        // Zwolnij mikrofon (gaśnie wskaźnik nagrywania w przeglądarce/systemie)
         stream.getTracks().forEach((t) => t.stop());
         this._cleanupVad();
 
         const blob = new Blob(this.audioChunks, { type: 'audio/webm' });
+        const wakeWord = this.activeWakeWord;
+        this.activeWakeWord = null;
 
         this.zone.run(() => {
           this.isRecording$.next(false);
-          if (this.activeWakeWord && blob.size > 1000) {
-            this.voiceEvent$.next({ wakeWord: this.activeWakeWord, audioBlob: blob });
-          }
-          this.activeWakeWord = null;
-          this.statusMsg$.next('Przetwarzam...');
-
-          // Wznów nasłuchiwanie po zakończeniu nagrania
-          if (this.isListening$.value) {
-            setTimeout(() => this._startRecognition(), 500);
+          if (wakeWord && blob.size > 1000) {
+            // Czekamy na odpowiedź serwera – AppComponent wywoła resume()
+            this.paused = true;
+            this.statusMsg$.next('Przetwarzam...');
+            this.voiceEvent$.next({ wakeWord, audioBlob: blob });
+          } else {
+            this.resume();
           }
         });
       };
 
       this.mediaRecorder.start(100);
+      this.recordingPending = false;
       this.isRecording$.next(true);
       this._startVad();
-
     } catch {
-      this.statusMsg$.next('Brak dostępu do mikrofonu.');
+      this.recordingPending = false;
       this.activeWakeWord = null;
-      if (this.isListening$.value) {
-        setTimeout(() => this._startRecognition(), 500);
-      }
+      this.statusMsg$.next('Brak dostępu do mikrofonu.');
+      this._scheduleRestart(1000);
     }
   }
 
@@ -272,5 +346,6 @@ export class VoiceService implements OnDestroy {
 
   ngOnDestroy(): void {
     this.stopListening();
+    this._clearRestart();
   }
 }
