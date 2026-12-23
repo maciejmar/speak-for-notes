@@ -7,11 +7,14 @@ Dla save/calendar:    potwierdzenie z TTS
 
 import io
 import json
-from datetime import date
+import re
+from datetime import date, timedelta
 
 from gtts import gTTS
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
+from backend.agents import note_actions
+from backend.agents.intent import _WEEKDAYS_PL
 from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import NotebookState, ReplyResult
 from backend.mcp.tools.calendar_tool import get_calendar_events
@@ -26,6 +29,9 @@ Zasady:
 - Jeśli odpowiedź pochodzi z notatek lub kalendarza, wspomnij o tym naturalnie
 - Masz pełny spis notatek wg kategorii – gdy użytkownik prosi o notatki z danej
   kategorii (np. zadania), wymień je wszystkie
+- Kalendarz w aplikacji pokazuje po dniach ZARÓWNO wydarzenia (wg terminu), JAK I
+  notatki (wg dnia, w którym zostały zapisane). Pytanie „co mam w kalendarzu
+  dziś / wczoraj / w poniedziałek” dotyczy obu – wymień wpisy z tego dnia
 - Możesz pomagać w sprawach związanych z notatkami: podsumować, porównać, doradzić,
   zaplanować, przypomnieć, co jest w kalendarzu
 - Mów w pierwszej osobie jako asystent, unikaj technicznego żargonu
@@ -33,35 +39,112 @@ Zasady:
   „Czy masz…?”). Pytaj tylko, gdy naprawdę potrzebujesz informacji od użytkownika
 
 Zwróć JSON:
-{"answer": "<odpowiedź>", "expects_reply": false, "proposed_note": ""}
+{"answer": "<odpowiedź>", "expects_reply": false, "proposed_note": "", "open_view": "",
+ "actions": []}
 - "expects_reply": true, gdy kończysz pytaniem i czekasz na odpowiedź użytkownika
   (np. dopytujesz, co ma na myśli)
 - "proposed_note": jeśli użytkownik chce coś zapisać (np. „zapisz to”, „dodaj do zadań”)
   albo sam to proponujesz – wpisz tu pełną treść notatki, a w "answer" zapytaj o
   potwierdzenie (np. „Zapisać jako zadanie: …?”); wtedy "expects_reply": true.
-  Nie twierdź, że już zapisałeś – zapis nastąpi po potwierdzeniu."""
+  Nie twierdź, że już zapisałeś – zapis nastąpi po potwierdzeniu.
+- "open_view": gdy użytkownik prosi o pokazanie / otwarcie widoku w aplikacji –
+  "calendar" (kalendarz), "notes" (notatki) albo "costs" (koszty); inaczej "".
+  Aplikacja przełączy wtedy zakładkę, więc możesz powiedzieć „Otwieram kalendarz”.
+- "actions": gdy użytkownik chce zmienić ISTNIEJĄCE notatki – lista operacji
+  (ID notatki bierz ze spisu, to znaczek po „#”, bez „#”):
+    {"op": "delete", "note_id": "…"}                         – usuń
+    {"op": "move", "note_id": "…", "category": "thought"}    – przenieś do kategorii
+       (address, thought, task, event, general)
+    {"op": "update", "note_id": "…", "content": "pełna nowa treść"} – popraw / dokończ
+    {"op": "schedule", "note_id": "…", "date": "YYYY-MM-DD", "time": "HH:MM"}
+       – wpisz notatkę do kalendarza na konkretny termin
+  Dobierz notatkę po treści, o której mówi użytkownik. Jeśli nie wiadomo, o którą
+  chodzi – nie dodawaj akcji, tylko dopytaj ("expects_reply": true).
+  Wykonanie i potwierdzenie przejmuje aplikacja – w "answer" wystarczy krótko
+  napisać, co robisz. NIGDY nie twierdź, że coś usunąłeś/przeniosłeś/zmieniłeś,
+  jeśli nie ma tego w "actions"."""
 
 _UNCLEAR_SAVE_HINT = """
 Użytkownik użył hasła „zapisz”, ale nie było jasne, co zapisać. Dopytaj krótko;
 jeśli coś zrozumiałeś, wpisz to w "proposed_note"."""
 
 
-def _calendar_overview(limit: int = 15) -> str:
-    """Najbliższe wydarzenia z kalendarza – kontekst dla rozmowy."""
+def _calendar_overview(days_back: int = 7, max_upcoming: int = 15) -> str:
+    """
+    Kalendarz tak, jak widzi go użytkownik w aplikacji: wydarzenia (wg terminu)
+    oraz notatki (wg dnia zapisania), pogrupowane po dniach.
+    """
+    from backend.mcp.tools.notes_tool import CATEGORY_LABELS, _load_notes
+
+    today = date.today()
+    first_day = (today - timedelta(days=days_back)).isoformat()
+    by_day: dict[str, list[str]] = {}
+
     try:
         events = json.loads(get_calendar_events())
     except Exception:
-        return "(kalendarz niedostępny)"
-    if not events:
-        return "(brak wydarzeń)"
-    today = date.today().isoformat()
-    upcoming = [e for e in events if e.get("date", "") >= today] or events[-limit:]
-    lines = []
-    for e in upcoming[:limit]:
-        when = " ".join(filter(None, [e.get("date"), e.get("time")]))
+        events = []
+    upcoming = 0
+    for e in events:
+        day = e.get("date", "")
+        if day < first_day:
+            continue
+        if day > today.isoformat():
+            upcoming += 1
+            if upcoming > max_upcoming:
+                continue
+        time = f"{e['time']} " if e.get("time") else ""
         where = f" ({e['location']})" if e.get("location") else ""
-        lines.append(f"- {when}: {e.get('title', '')}{where}")
+        by_day.setdefault(day, []).append(f"{time}[wydarzenie] {e.get('title', '')}{where}")
+
+    try:
+        notes = _load_notes()
+    except Exception:
+        notes = {}
+    for category, items in notes.items():
+        label = CATEGORY_LABELS.get(category, category)
+        for n in items:
+            created = n.get("created_at", "")
+            day = created[:10]
+            if day < first_day:
+                continue
+            by_day.setdefault(day, []).append(
+                f"{created[11:16]} [notatka – {label}] {n.get('content', '')}"
+            )
+
+    if not by_day:
+        return "(brak wpisów w ostatnim tygodniu i nadchodzących)"
+
+    lines = []
+    for day in sorted(by_day, reverse=True):
+        try:
+            d = date.fromisoformat(day)
+            name = _WEEKDAYS_PL[d.weekday()]
+        except ValueError:
+            name = ""
+        mark = " – DZIŚ" if day == today.isoformat() else ""
+        lines.append(f"{day} {name}{mark}:")
+        lines.extend(f"  - {item}" for item in sorted(by_day[day]))
     return "\n".join(lines)
+
+
+_NAV_RE = re.compile(
+    r"\b(poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])\w*\b.*?"
+    r"\b(kalendarz|notat|koszt)",
+    re.IGNORECASE,
+)
+_NAV_VIEW = {"kalendarz": ("calendar", "Otwieram kalendarz."),
+             "notat": ("notes", "Otwieram notatki."),
+             "koszt": ("costs", "Otwieram koszty.")}
+
+
+def _navigation(text: str) -> tuple[str, str] | None:
+    """Proste polecenie „pokaż kalendarz” / „przejdź do kosztów” – bez wywołania LLM."""
+    m = _NAV_RE.search(text)
+    # Tylko krótkie polecenia – dłuższe zdanie może zawierać pytanie lub inne prośby
+    if not m or len(text.split()) > 7:
+        return None
+    return _NAV_VIEW[m.group(2).lower()]
 
 
 def _turn(state: NotebookState, answer: str, **extra) -> dict:
@@ -89,6 +172,11 @@ async def generate_response(state: NotebookState) -> dict:
     if not state.transcription:
         return _turn(state, "Nie usłyszałem, powtórz proszę.")
 
+    nav = _navigation(state.transcription)
+    if nav and state.wake_word_type != "save":
+        view, answer = nav
+        return _turn(state, answer, open_view=view)
+
     try:
         rag_context = await get_rag_context(state.transcription, k=4)
 
@@ -97,8 +185,8 @@ async def generate_response(state: NotebookState) -> dict:
         system_msg = SystemMessage(
             content=f"{_RESPOND_SYSTEM}{hint}\n\n"
             f"Dzisiaj jest {date.today().isoformat()}.\n\n"
-            f"Spis notatek użytkownika wg kategorii:\n{notes_overview()}\n\n"
-            f"Kalendarz (najbliższe wydarzenia):\n{_calendar_overview()}\n\n"
+            f"Spis notatek użytkownika wg kategorii:\n{notes_overview(max_per_category=30)}\n\n"
+            f"Kalendarz (ostatni tydzień i nadchodzące wpisy, wg dni):\n{_calendar_overview()}\n\n"
             f"Notatki najbardziej związane z pytaniem (wyszukiwanie semantyczne):\n{rag_context}"
         )
 
@@ -111,6 +199,8 @@ async def generate_response(state: NotebookState) -> dict:
         answer = reply.answer.strip()
         proposed = reply.proposed_note.strip()
         extra: dict = {"awaiting_reply": reply.expects_reply or bool(proposed)}
+        if reply.open_view:
+            extra["open_view"] = reply.open_view
         if proposed or (unclear_save and reply.expects_reply):
             # Przy niejasnym „zapisz” odpowiedź użytkownika uzupełni pierwotne polecenie
             extra["awaiting_reply"] = True
@@ -119,10 +209,44 @@ async def generate_response(state: NotebookState) -> dict:
                 "transcription": proposed or state.transcription,
                 "question": answer,
             }
+
+        if reply.actions:
+            return await _handle_actions(state, reply, extra)
         return _turn(state, answer, **extra)
 
     except Exception as e:
         return _turn(state, f"Przepraszam, nie mogę teraz odpowiedzieć. ({e})")
+
+
+async def _handle_actions(state: NotebookState, reply: ReplyResult, extra: dict) -> dict:
+    """Wykonaj zmiany notatek – usunięcie dopiero po potwierdzeniu."""
+    actions, missing = note_actions.validate(reply.actions)
+    extra.pop("pending_action", None)
+    if not actions:
+        return _turn(
+            state,
+            "Nie znalazłem notatki, o którą chodzi. Powiedz proszę, jak się zaczyna.",
+            awaiting_reply=True,
+        )
+
+    if any(a.op == "delete" for a in actions):
+        question = note_actions.confirmation_question(actions)
+        return _turn(
+            state,
+            question,
+            **{**extra, "awaiting_reply": True, "pending_action": {
+                "type": "note_actions",
+                "actions": [a.model_dump() for a in actions],
+                "transcription": state.transcription,
+                "question": question,
+            }},
+        )
+
+    text, changed = await note_actions.execute(actions)
+    return _turn(
+        state, text,
+        **{**extra, "awaiting_reply": False, "changed": ["notes"] if changed else []},
+    )
 
 
 async def text_to_speech(state: NotebookState) -> dict:

@@ -29,6 +29,8 @@ async def transcribe_audio(state: NotebookState) -> dict:
     Wyjście:  state.transcription (str, bez hasła aktywującego)
     """
     if not state.audio_data:
+        if state.transcription:  # polecenie tekstowe rozpoznane w przeglądarce
+            return {}
         return {"error": "Brak danych audio do transkrypcji."}
 
     try:

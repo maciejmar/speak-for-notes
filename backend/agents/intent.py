@@ -34,6 +34,8 @@ Zasady:
 - "add_calendar": mención o spotkaniu, wydarzeniu, terminie (np. „jutro o 15", „w środę meeting")
 - "respond": pytanie lub prośba o informację (zaczyna się od „powiedz", „co to", „wyjaśnij", „dlaczego" itp.)
 - "unknown": niejasne lub brak sensownej treści
+- Polecenia dotyczące ISTNIEJĄCYCH notatek (usuń, przenieś, popraw, zmień) oraz
+  aplikacji („pokaż kalendarz”, „przejdź do kosztów”) to "respond"
 - Tekst z linią „Doprecyzowanie użytkownika:” to uzupełnienie wcześniejszego
   polecenia zapisu – wybierz "save_note" albo "add_calendar" (wydarzenie z terminem)
   i weź pod uwagę obie części
@@ -130,6 +132,6 @@ async def classify_intent(state: NotebookState) -> dict:
 
 def route_intent(state: NotebookState) -> str:
     """Warunkowe krawędzie grafu – routing według intencji."""
-    if state.error or state.intent == "cancelled":
+    if state.error or state.response_text:  # odpowiedź już gotowa (np. anulowanie)
         return "respond"
     return state.intent or "unknown"

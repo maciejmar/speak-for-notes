@@ -85,8 +85,9 @@ export class CostViewComponent implements OnInit {
     this.loadCosts();
   }
 
+  /** Kolejne odświeżenia bez spinnera – widok nie miga. */
   loadCosts(): void {
-    this.loading = true;
+    this.loading = !this.summary;
     this.api.getCosts().subscribe({
       next: (data) => {
         this.summary = data;

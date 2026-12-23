@@ -96,7 +96,7 @@ import { NotesApiService } from '../../services/notes-api.service';
           </div>
 
           <mat-card
-            *ngFor="let note of getNotes(cat)"
+            *ngFor="let note of getNotes(cat); trackBy: trackById"
             class="note-card fade-in-up"
             [style.border-left-color]="getCategoryColor(cat)"
           >
@@ -136,8 +136,9 @@ export class NotesListComponent implements OnInit {
     this.loadNotes();
   }
 
+  /** Pierwsze ładowanie ze spinnerem; kolejne po cichu – zmieniają się tylko różniące się karty. */
   loadNotes(): void {
-    this.loading = true;
+    this.loading = this.notes === null;
     this.api.getNotes(this.selectedCategory).subscribe({
       next: (data) => {
         this.notes = data;
@@ -145,6 +146,10 @@ export class NotesListComponent implements OnInit {
       },
       error: () => (this.loading = false),
     });
+  }
+
+  trackById(_: number, note: Note): string {
+    return `${note.id}:${note.content}`;
   }
 
   search(): void {
@@ -168,6 +173,7 @@ export class NotesListComponent implements OnInit {
   selectCategory(cat: string): void {
     this.selectedCategory = cat;
     this.clearSearch();
+    this.notes = null; // inny filtr – pokaż spinner
     this.loadNotes();
   }
 

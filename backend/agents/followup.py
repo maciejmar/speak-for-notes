@@ -93,6 +93,20 @@ async def resolve_followup(state: NotebookState) -> dict:
     if action == "new_topic":
         return {"wake_word_type": "respond", "pending_action": None}
 
+    if pending.get("type") == "note_actions":
+        # Potwierdzone usunięcie / zmiana notatek – wykonaj zapamiętane akcje
+        from backend.agents import note_actions
+        from backend.graph.state import NoteAction
+
+        actions = [NoteAction(**a) for a in pending.get("actions", [])]
+        text, changed = await note_actions.execute(actions)
+        return {
+            "intent": "respond",
+            "pending_action": None,
+            "response_text": text,
+            "changed": ["notes"] if changed else [],
+        }
+
     return {
         "transcription": f"{original}\n{CLARIFICATION_MARKER} {reply}",
         "utterance": reply,

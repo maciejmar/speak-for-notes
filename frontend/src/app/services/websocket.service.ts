@@ -56,6 +56,11 @@ export class WebSocketService implements OnDestroy {
     }
   }
 
+  /** Krótkie polecenie rozpoznane już w przeglądarce – bez nagrania audio. */
+  sendText(text: string, wakeWord: WakeWordType): void {
+    this.send({ type: 'text', wake_word: wakeWord, text });
+  }
+
   sendAudio(audioBlob: Blob, wakeWord: WakeWordType): Promise<void> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();

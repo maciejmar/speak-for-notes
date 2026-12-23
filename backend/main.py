@@ -85,26 +85,37 @@ async def websocket_endpoint(websocket: WebSocket):
             msg_type = payload.get("type")
 
             # ── Przetwarzanie audio ──────────────────────────────────────────
-            if msg_type == "audio":
+            # „text” – krótkie polecenie rozpoznane już w przeglądarce (Web Speech API)
+            if msg_type in ("audio", "text"):
                 wake_word = payload.get("wake_word", "save")
                 audio_b64 = payload.get("data", "")
+                text = (payload.get("text") or "").strip()
 
-                if not audio_b64:
+                if msg_type == "audio" and not audio_b64:
                     await websocket.send_text(
                         json.dumps({"type": "error", "message": "Brak danych audio."})
                     )
                     continue
+                if msg_type == "text" and not text:
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "message": "Puste polecenie."})
+                    )
+                    continue
 
-                audio_bytes = base64.b64decode(audio_b64)
+                audio_bytes = base64.b64decode(audio_b64) if audio_b64 else None
 
                 # Statusy pośrednie
-                await _send_status(websocket, "Transkrybuję nagranie...")
+                await _send_status(
+                    websocket,
+                    "Transkrybuję nagranie..." if audio_bytes else "Rozpoznaję intencję...",
+                )
 
                 # Uruchom graf LangGraph
                 if wake_word not in ("save", "respond", "followup"):
                     wake_word = "save"
                 initial_state = NotebookState(
                     audio_data=audio_bytes,
+                    transcription=text or None,
                     wake_word_type=wake_word,
                     messages=conversation_messages,
                     # Nowe polecenie z hasłem porzuca niedokończoną akcję
@@ -157,6 +168,8 @@ async def websocket_endpoint(websocket: WebSocket):
                     "saved_id": fs.get("saved_id"),
                     "enrichment": fs.get("enrichment"),
                     "awaiting_reply": bool(fs.get("awaiting_reply")),
+                    "open_view": fs.get("open_view"),
+                    "changed": _changed_views(fs),
                     "audio": base64.b64encode(tts_audio).decode() if tts_audio else None,
                     "error": fs.get("error"),
                 }
@@ -192,6 +205,19 @@ _NEXT_STEP_STATUS: dict[str, str] = {
     "add_to_calendar": "Przygotowuję odpowiedź...",
     "generate_response": "Generuję mowę...",
 }
+
+
+def _changed_views(fs: dict) -> list[str]:
+    """Które widoki frontend ma odświeżyć (bez przeładowania całej strony)."""
+    changed = set(fs.get("changed") or [])
+    if fs.get("saved_id"):
+        changed.add("notes")
+    if fs.get("intent") == "add_calendar" and str(fs.get("response_text", "")).startswith("✅"):
+        changed.add("calendar")
+    if "notes" in changed:
+        changed.add("calendar")  # kalendarz pokazuje też notatki
+    changed.add("costs")  # każda tura może dopisać koszt wywołania modelu
+    return sorted(changed)
 
 
 async def _send_status(websocket: WebSocket, message: str) -> None:

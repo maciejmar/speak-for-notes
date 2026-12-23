@@ -21,7 +21,7 @@ import { CalendarViewComponent } from './components/calendar-view/calendar-view.
 import { CostViewComponent } from './components/cost-view/cost-view.component';
 import { PwaBannerComponent } from './components/pwa-banner/pwa-banner.component';
 import { AudioPlayerService } from './services/audio-player.service';
-import { VoiceService } from './services/voice.service';
+import { NavView, VoiceService } from './services/voice.service';
 import { WebSocketService } from './services/websocket.service';
 import { AppStatus, WsResult } from './models/notebook.models';
 
@@ -70,6 +70,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
       <!-- Prawa kolumna: notatki + kalendarz -->
       <div class="side-panel">
         <mat-tab-group
+          [(selectedIndex)]="activeTab"
           mat-stretch-tabs="false"
           animationDuration="200ms"
           class="side-tabs"
@@ -95,7 +96,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
               <mat-icon>payments</mat-icon>
               <span class="tab-label">Koszty</span>
             </ng-template>
-            <app-cost-view></app-cost-view>
+            <app-cost-view #costView></app-cost-view>
           </mat-tab>
         </mat-tab-group>
       </div>
@@ -115,10 +116,12 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('recorder') recorderRef!: VoiceRecorderComponent;
   @ViewChild('notesList') notesListRef!: NotesListComponent;
   @ViewChild('calendarView') calendarRef!: CalendarViewComponent;
+  @ViewChild('costView') costRef!: CostViewComponent;
 
   entries: ConversationEntry[] = [];
   status: AppStatus = 'idle';
   processingMsg = 'Przetwarzam...';
+  activeTab = 0; // 0 – notatki, 1 – kalendarz, 2 – koszty
 
   private subs = new Subscription();
   private processingTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -150,10 +153,13 @@ export class AppComponent implements OnInit, OnDestroy {
       this.ws.messages.subscribe((msg) => this.handleWsMessage(msg))
     );
 
+    // Nawigacja głosowa wykonywana od razu („Notatnik, pokaż kalendarz”)
+    this.subs.add(this.voice.navigate.subscribe((view) => this.openView(view)));
+
     // Obsługuj zdarzenia głosowe
     this.subs.add(
-      this.voice.voiceEvent.subscribe(async ({ wakeWord, audioBlob }) => {
-        this.setStatus('processing', 'Transkrybuję nagranie...');
+      this.voice.voiceEvent.subscribe(async ({ wakeWord, audioBlob, text }) => {
+        this.setStatus('processing', text ? 'Przetwarzam polecenie...' : 'Transkrybuję nagranie...');
         // Zabezpieczenie: backend ma limit 60 s – po 90 s bez odpowiedzi odblokuj UI
         this.clearProcessingTimeout();
         this.processingTimeout = setTimeout(() => {
@@ -161,7 +167,8 @@ export class AppComponent implements OnInit, OnDestroy {
           this.finishProcessing();
         }, 90_000);
         try {
-          await this.ws.sendAudio(audioBlob, wakeWord);
+          if (text) this.ws.sendText(text, wakeWord);
+          else if (audioBlob) await this.ws.sendAudio(audioBlob, wakeWord);
         } catch {
           this.snack.open('Błąd wysyłania audio.', 'OK', { duration: 3000 });
           this.finishProcessing();
@@ -188,13 +195,11 @@ export class AppComponent implements OnInit, OnDestroy {
         { timestamp: new Date(), result: msg },
       ];
 
-      // Odśwież listę notatek po zapisie
-      if (msg.intent === 'save_note' || msg.intent === 'add_calendar') {
-        setTimeout(() => {
-          this.notesListRef?.loadNotes();
-          this.calendarRef?.load();
-        }, 500);
-      }
+      // Odśwież tylko te widoki, w których zmieniły się dane (bez przeładowania strony)
+      this.refreshViews(msg.changed ?? []);
+
+      // Agent może przełączyć zakładkę („pokaż mi kalendarz”)
+      if (msg.open_view) this.openView(msg.open_view);
 
       this.clearProcessingTimeout();
       this.setStatus('idle');
@@ -210,6 +215,17 @@ export class AppComponent implements OnInit, OnDestroy {
         next();
       }
     }
+  }
+
+  private openView(view: NavView): void {
+    const tabs: Record<NavView, number> = { notes: 0, calendar: 1, costs: 2 };
+    if (view in tabs) this.activeTab = tabs[view];
+  }
+
+  private refreshViews(changed: string[]): void {
+    if (changed.includes('notes')) this.notesListRef?.loadNotes();
+    if (changed.includes('calendar')) this.calendarRef?.load();
+    if (changed.includes('costs')) this.costRef?.loadCosts();
   }
 
   /** Zakończ przetwarzanie bez wyniku (błąd, rozłączenie, timeout). */

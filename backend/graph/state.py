@@ -24,6 +24,10 @@ class NotebookState(BaseModel):
     utterance: Optional[str] = None
     # Agent zadał pytanie i czeka na odpowiedź – frontend otworzy mikrofon bez hasła
     awaiting_reply: bool = False
+    # Zakładka, którą frontend ma otworzyć („pokaż mi kalendarz”)
+    open_view: Optional[Literal["calendar", "notes", "costs"]] = None
+    # Co się zmieniło w danych – frontend odświeży tylko te widoki
+    changed: list[str] = []
 
     # ── Transkrypcja ─────────────────────────────────────────────────────────
     transcription: Optional[str] = None
@@ -81,12 +85,25 @@ class CategoryResult(BaseModel):
     reasoning: str = ""
 
 
+class NoteAction(BaseModel):
+    """Zmiana istniejącej notatki na polecenie użytkownika."""
+
+    op: Literal["delete", "move", "update", "schedule"]
+    note_id: str                 # ID z listy notatek (np. „c8192070”)
+    category: str = ""           # move: docelowa kategoria
+    content: str = ""            # update: nowa, pełna treść
+    date: str = ""               # schedule: YYYY-MM-DD
+    time: str = ""               # schedule: HH:MM (opcjonalnie)
+
+
 class ReplyResult(BaseModel):
     """Odpowiedź agenta rozmowy."""
 
     answer: str
     expects_reply: bool = False  # odpowiedź kończy się pytaniem do użytkownika
     proposed_note: str = ""      # treść, którą agent proponuje zapisać (czeka na „tak”)
+    open_view: Literal["", "calendar", "notes", "costs"] = ""  # przełącz zakładkę w aplikacji
+    actions: list[NoteAction] = []  # usunięcie / przeniesienie / poprawa / zaplanowanie notatek
 
 
 class FollowupDecision(BaseModel):

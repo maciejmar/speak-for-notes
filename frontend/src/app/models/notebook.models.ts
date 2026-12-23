@@ -10,9 +10,10 @@ export type AppStatus =
   | 'responding';
 
 export interface WsMessage {
-  type: 'audio' | 'reset';
+  type: 'audio' | 'text' | 'reset';
   wake_word?: WakeWordType;
   data?: string; // base64 audio
+  text?: string; // polecenie rozpoznane w przeglądarce
 }
 
 export interface WsResult {
@@ -25,6 +26,8 @@ export interface WsResult {
   saved_id?: string;
   enrichment?: string;
   awaiting_reply?: boolean; // agent zadał pytanie – nasłuchuj odpowiedzi bez hasła
+  open_view?: 'calendar' | 'notes' | 'costs' | null; // przełącz zakładkę
+  changed?: Array<'notes' | 'calendar' | 'costs'>; // widoki do odświeżenia
   audio?: string; // base64 MP3
   error?: string;
   // status

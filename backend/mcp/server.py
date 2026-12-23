@@ -15,10 +15,13 @@ from mcp.server.fastmcp import FastMCP
 
 from backend.mcp.tools.calendar_tool import add_calendar_event, get_calendar_events
 from backend.mcp.tools.notes_tool import (
+    delete_note,
     get_notes,
     list_categories,
+    move_note,
     save_note,
     search_notes_semantic,
+    update_note,
 )
 from backend.mcp.tools.search_tool import web_search
 
@@ -36,6 +39,9 @@ mcp.tool()(save_note)
 mcp.tool()(search_notes_semantic)
 mcp.tool()(get_notes)
 mcp.tool()(list_categories)
+mcp.tool()(delete_note)
+mcp.tool()(move_note)
+mcp.tool()(update_note)
 
 # ── Narzędzia kalendarza ─────────────────────────────────────────────────────
 

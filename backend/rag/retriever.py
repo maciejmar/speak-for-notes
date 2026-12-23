@@ -138,7 +138,10 @@ def notes_overview(max_per_category: int = 10) -> str:
         items = sorted(notes.get(category, []), key=lambda n: n.get("created_at", ""), reverse=True)
         if not items:
             continue
-        lines = [f"- ({n.get('created_at', '')[:10]}) {n.get('content', '')}" for n in items[:max_per_category]]
+        lines = [
+            f"- #{n.get('id', '')} ({n.get('created_at', '')[:10]}) {n.get('content', '')}"
+            for n in items[:max_per_category]
+        ]
         more = len(items) - max_per_category
         if more > 0:
             lines.append(f"- … oraz {more} starszych")

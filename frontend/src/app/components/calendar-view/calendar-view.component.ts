@@ -71,7 +71,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
         <p>Brak wpisów.<br>Powiedz „Notatnik, zapisz spotkanie w środę o 14:00"</p>
       </div>
 
-      <section *ngFor="let g of groups" class="day-group fade-in-up">
+      <section *ngFor="let g of groups; trackBy: trackGroup" class="day-group fade-in-up">
         <div class="day-header" [class.today]="g.key === today">
           <div class="event-date-block">
             <span class="event-day">{{ getDay(g.key) }}</span>
@@ -81,8 +81,8 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
         </div>
 
         <mat-card
-          *ngFor="let item of g.items"
-          class="event-card"
+          *ngFor="let item of g.items; trackBy: trackItem"
+          class="event-card fade-in-up"
           [style.border-left-color]="item.color"
         >
           <mat-card-content>
@@ -120,9 +120,11 @@ export class CalendarViewComponent implements OnInit {
     this.load();
   }
 
-  /** Wywoływane też z AppComponent po zapisie notatki / wydarzenia. */
+  private loaded = false;
+
+  /** Wywoływane też z AppComponent po zmianie danych – kolejne ładowania bez spinnera. */
   load(): void {
-    this.loading = true;
+    this.loading = !this.loaded;
     forkJoin({
       events: this.api.getCalendar(),
       notes: this.api.getNotes('', 100),
@@ -131,10 +133,20 @@ export class CalendarViewComponent implements OnInit {
         this.events = events;
         this.notes = this.flattenNotes(notes);
         this.rebuild();
+        this.loaded = true;
         this.loading = false;
       },
       error: () => (this.loading = false),
     });
+  }
+
+  trackGroup(_: number, g: DayGroup): string {
+    return g.key;
+  }
+
+  trackItem(_: number, item: CalendarItem): string {
+    // Treść w kluczu – po poprawce notatki karta zostanie przerysowana
+    return `${item.kind}:${item.id}:${item.title}:${item.label}:${item.time}`;
   }
 
   setFilter(f: Filter): void {

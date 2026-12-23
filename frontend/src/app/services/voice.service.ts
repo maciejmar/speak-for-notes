@@ -8,9 +8,12 @@ import type {
   SpeechRecognitionEvent,
 } from './speech-recognition.types';
 
+export type NavView = 'calendar' | 'notes' | 'costs';
+
 export interface VoiceEvent {
   wakeWord: WakeWordType;
-  audioBlob: Blob;
+  audioBlob?: Blob; // nagranie (Whisper na serwerze)…
+  text?: string;    // …albo polecenie rozpoznane już w przeglądarce
 }
 
 // Rozszerzenie Window o Web Speech API (prefixowane i standardowe)
@@ -45,23 +48,31 @@ export class VoiceService implements OnDestroy {
   private isListening$ = new BehaviorSubject<boolean>(false);
   private isRecording$ = new BehaviorSubject<boolean>(false);
   private voiceEvent$ = new Subject<VoiceEvent>();
+  private navigate$ = new Subject<NavView>();
   private statusMsg$ = new BehaviorSubject<string>('Naciśnij mikrofon, aby aktywować');
 
   readonly isListening = this.isListening$.asObservable();
   readonly isRecording = this.isRecording$.asObservable();
   readonly voiceEvent = this.voiceEvent$.asObservable();
+  /** Polecenie nawigacji („Notatnik, pokaż kalendarz”) – wykonywane bez serwera. */
+  readonly navigate = this.navigate$.asObservable();
   readonly statusMessage = this.statusMsg$.asObservable();
 
-  // Hasła aktywujące – wiele wariantów (Web Speech API nie zawsze wstawia przecinek)
-  private readonly WAKE_WORDS_SAVE = [
-    'notatnik zapisz', 'notatnik, zapisz',
-    'notatniku zapisz', 'notatniku, zapisz',
-  ];
-  private readonly WAKE_WORDS_RESPOND = [
-    'notatnik powiedz', 'notatnik, powiedz',
-    'notatniku powiedz', 'notatniku, powiedz',
-  ];
-  // Wzorzec do wycinania hasła z transkrypcji Whisper (fix #1)
+  // Hasła aktywujące. Web Speech API nie zawsze wstawia przecinek i polskie znaki.
+  private readonly WAKE_SAVE_RE = /notatniku?,?\s+zapisz/;
+  // „powiedz” + polecenia zmian w notatkach – trafiają do agenta rozmowy
+  private readonly WAKE_RESPOND_RE =
+    /notatniku?,?\s+(powiedz|usu[ńn]|przenie[śs]|popraw|zmie[ńn]|przeczytaj|wpisz|dopisz)/;
+  // Nawigacja wykonywana od razu w przeglądarce, bez serwera
+  private readonly NAV_VERB_RE =
+    /notatniku?,?\s+(poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])/;
+  private readonly NAV_TARGET_RE = /(kalendarz|notat|koszt)/;
+  private readonly NAV_VIEWS: Record<string, NavView> = {
+    kalendarz: 'calendar',
+    notat: 'notes',
+    koszt: 'costs',
+  };
+  // Wzorzec do wycinania hasła z transkrypcji Whisper
   private readonly STRIP_WAKE_REGEX =
     /^(notatniku?,\s*)?(zapisz|powiedz)[,:]?\s*/i;
 
@@ -192,7 +203,8 @@ export class VoiceService implements OnDestroy {
           .join(' ')
           .toLowerCase()
           .trim();
-        this._checkForWakeWord(transcript);
+        const isFinal = results.length > 0 && results[results.length - 1].isFinal;
+        this._checkForWakeWord(transcript, isFinal);
       });
     };
 
@@ -224,21 +236,51 @@ export class VoiceService implements OnDestroy {
 
   // ── Detekcja hasła ──────────────────────────────────────────────────────
 
-  private _checkForWakeWord(transcript: string): void {
+  private _checkForWakeWord(transcript: string, isFinal = false): void {
     if (this.isRecording$.value || this.recordingPending) return;
 
-    const isSave = this.WAKE_WORDS_SAVE.some((w) => transcript.includes(w));
-    const isRespond = this.WAKE_WORDS_RESPOND.some((w) => transcript.includes(w));
-    if (!isSave && !isRespond) return;
+    // 1. Nawigacja: „Notatnik, pokaż kalendarz”, „Notatnik, przejdź do kosztów”
+    const nav = this.NAV_VERB_RE.exec(transcript);
+    if (nav) {
+      const rest = transcript.slice(nav.index + nav[0].length);
+      const target = this.NAV_TARGET_RE.exec(rest);
+      if (target) {
+            this.navigate$.next(this.NAV_VIEWS[target[1]]);
+        // Nowa sesja rozpoznawania – inaczej to samo polecenie wykryłoby się ponownie
+        this._stopRecognition();
+        this._scheduleRestart(300);
+        return;
+      }
+      // Cel jeszcze nie padł – czekamy na koniec zdania. Jeśli to nie nawigacja
+      // („pokaż mi zadania na jutro”), wysyłamy rozpoznany tekst do agenta –
+      // nagranie zaczęłoby się dopiero po tym, jak użytkownik już to powiedział.
+      if (isFinal) {
+        const command = transcript.slice(nav.index).trim();
+        this._stopRecognition();
+        this.paused = true;
+        this.statusMsg$.next('Przetwarzam...');
+        this.voiceEvent$.next({ wakeWord: 'respond', text: command });
+      }
+      return;
+    }
 
-    const type: WakeWordType = isSave ? 'save' : 'respond';
+    // 2. Hasła z nagraniem polecenia
+    const type: WakeWordType | null = this.WAKE_SAVE_RE.test(transcript)
+      ? 'save'
+      : this.WAKE_RESPOND_RE.test(transcript)
+        ? 'respond'
+        : null;
+    if (type) this._beginCapture(type);
+  }
+
+  private _beginCapture(type: WakeWordType): void {
     this.activeWakeWord = type;
     // Od tej chwili blokujemy restart rozpoznawania (getUserMedia jest asynchroniczne)
     this.recordingPending = true;
     this._clearRestart();
     this._stopRecognition();
 
-    this.statusMsg$.next(isSave ? 'Słucham... Powiedz notatkę' : 'Słucham... Zadaj pytanie');
+    this.statusMsg$.next(type === 'save' ? 'Słucham... Powiedz notatkę' : 'Słucham... Powiedz, o co chodzi');
     void this._startRecording();
   }
 
