@@ -1,0 +1,147 @@
+// Run like tests/session.cjs after npm run build:prod.
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const { default: binary } = require('@sparticuz/chromium');
+
+async function check(browser) {
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 360, height: 700 } });
+  page.setDefaultTimeout(5000);
+  const messages = [], errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  let socket;
+  await page.routeWebSocket('**/ws', ws => {
+    socket = ws;
+    ws.onMessage(data => messages.push(typeof data === 'string' ? JSON.parse(data) : data));
+  });
+  await page.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== 'https://test.local') return route.abort();
+    if (pathname === '/api/auth/me') return route.fulfill({ json: { id: 1, email: 'test@example.org', is_admin: false } });
+    if (pathname.startsWith('/api/')) return route.fulfill({ json: [] });
+    return route.fulfill({ path: 'dist/speak-for-notes/browser' + (pathname === '/' ? '/index.html' : pathname) });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('notebook.quickPause', 'true');
+    window.sessions = [];
+    window.MediaRecorder = class extends MediaRecorder {
+      start(timeslice) {
+        super.start(timeslice);
+        window.timeslice = timeslice;
+        // Silent Opus can be smaller than the application's minimum upload size.
+        for (const byte of [1, 2]) {
+          const data = new Blob([new Uint8Array(600).fill(byte)]);
+          this.dispatchEvent(new BlobEvent('dataavailable', { data }));
+        }
+      }
+    };
+    window.SpeechRecognition = class {
+      start(track) {
+        this.track = track;
+        sessions.push(this);
+        if (window.failPreview && track) throw Error('busy');
+      }
+      abort() { this.aborted = true; }
+      say(transcript, isFinal = false) { this.onresult({ results: [{ 0: { transcript }, isFinal }] }); }
+    };
+    // Real MediaRecorder with a silent synthetic track and controlled VAD samples.
+    navigator.mediaDevices.getUserMedia = async () => {
+      window.sourceContext ??= new AudioContext();
+      window.stream = sourceContext.createMediaStreamDestination().stream;
+      return stream;
+    };
+    AnalyserNode.prototype.getFloatTimeDomainData = data => data.fill(window.quiet ? 0 : 0.1);
+  });
+  await page.goto('https://test.local');
+  const pause = page.locator('.pause-choice select');
+  assert.equal(await pause.inputValue(), '1200');
+  assert.deepEqual(await pause.locator('option').evaluateAll(opts => opts.map(o => o.value)), ['700', '1200', '2000']);
+  await pause.selectOption('700');
+  await page.reload();
+  assert.equal(await pause.inputValue(), '700');
+  const toggle = page.getByLabel('Podgląd na żywo');
+  const mic = page.locator('.mic-btn');
+  const send = page.locator('app-voice-recorder button').filter({ hasText: 'Wyślij' });
+  const preview = page.locator('.live-preview');
+  const wake = async () => {
+    await page.waitForFunction(() => sessions.length && !sessions.at(-1).aborted && !sessions.at(-1).track);
+    await page.evaluate(() => sessions.at(-1).say('Notatnik, zapisz'));
+    await send.waitFor();
+  };
+  assert.equal(await toggle.isChecked(), false);
+  await mic.click();
+  await wake();
+  assert.equal(await page.evaluate(() => sessions.length), 1);
+  await mic.click();
+  await send.waitFor({ state: 'hidden' });
+  await toggle.check();
+  await page.getByLabel('Lektor', { exact: true }).uncheck();
+  await mic.click();
+  await wake();
+  await page.evaluate(() => {
+    window.first = sessions.at(-1);
+    first.say('wersja wstępna');
+  });
+  await preview.getByText(/wersja wstępna/).waitFor();
+  await page.evaluate(() => first.say('Notatnik, usuń ' + 'x'.repeat(250), true));
+  await preview.getByText(/Notatnik, usuń/).waitFor();
+  assert(!(await preview.innerText()).includes('wstępna'));
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(messages, []);
+  assert.equal(await page.evaluate(() => timeslice), 100);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { window.quiet = true; });
+  await send.waitFor({ state: 'hidden', timeout: 1600 });
+  assert(await page.evaluate(() => first.aborted && first.track.readyState === 'ended'));
+  assert.equal(await preview.count(), 0);
+  await page.evaluate(() => first.say('spóźnione'));
+  await page.waitForFunction(() => document.querySelector('.mic-btn').disabled);
+  assert.equal(messages.length, 1);
+  const [message] = messages;
+  let audio;
+  if (Buffer.isBuffer(message)) {
+    assert.equal(message[0], 0); // save, speak=false
+    audio = message.subarray(1);
+  } else {
+    assert.equal(message.type, 'audio');
+    assert.equal(message.speak, false);
+    assert.equal(message.wake_word, 'save');
+    assert(Object.keys(message).every(key => ['data', 'speak', 'split_audio', 'type', 'wake_word'].includes(key)));
+    audio = Buffer.from(message.data, 'base64');
+  }
+  assert.deepEqual(audio.subarray(0, 1200), Buffer.concat([Buffer.alloc(600, 1), Buffer.alloc(600, 2)]));
+  socket.send(JSON.stringify({ type: 'status', transcription: 'Wynik serwera', message: 'Analizuję…' }));
+  await page.getByText('Wynik serwera', { exact: false }).first().waitFor();
+  await page.locator('app-voice-recorder h2', { hasText: 'Analizuję…' }).waitFor();
+  assert.equal(await page.locator('app-voice-recorder p').count(), 0);
+  socket.send(JSON.stringify({ type: 'result', message: 'OK', audio_pending: true }));
+  await page.locator('app-voice-recorder h2', { hasText: 'Lektor…' }).waitFor();
+  assert(await mic.isDisabled());
+  assert.equal(await page.locator('app-voice-recorder p').count(), 0);
+  socket.send(JSON.stringify({ type: 'speech' }));
+  await page.evaluate(() => { window.quiet = false; });
+  await wake();
+  await page.evaluate(() => {
+    first.say('stare');
+    sessions.at(-1).say('nowe');
+    sessions.at(-1).onerror({ error: 'network' });
+  });
+  await preview.waitFor({ state: 'hidden' });
+  assert(await page.evaluate(() => sessions.at(-1).aborted && stream.active));
+  assert(await send.isVisible());
+  await mic.click();
+  await send.waitFor({ state: 'hidden' });
+  await page.evaluate(() => { window.failPreview = true; });
+  await mic.click();
+  await wake();
+  assert(await page.evaluate(() => sessions.at(-1).aborted && stream.active));
+  await mic.click();
+  await send.waitFor({ state: 'hidden' });
+  assert.equal(messages.length, 1);
+  assert.deepEqual(errors, []);
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args });
+  try { await check(browser); console.log('Voice preview checks passed'); }
+  finally { await browser.close(); }
+})();

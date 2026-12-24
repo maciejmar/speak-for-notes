@@ -64,10 +64,9 @@ import { AppStatus, WsResult } from './models/notebook.models';
           <mat-icon>{{ dark ? 'light_mode' : 'dark_mode' }}</mat-icon>
         </button>
       </header>
-      <app-voice-recorder #recorder></app-voice-recorder>
-      <section class="processing" role="status" *ngIf="status === 'processing'">
-        <strong>{{ processingMsg }}</strong>
-        <p *ngIf="preview">{{ preview }}</p>
+      <app-voice-recorder #recorder [stage]="processingMsg"></app-voice-recorder>
+      <section class="processing" role="status" *ngIf="preview">
+        <p>{{ preview }}</p>
       </section>
       <div class="workspace">
         <div class="conversation-panel">
@@ -91,8 +90,8 @@ import { AppStatus, WsResult } from './models/notebook.models';
             <p><b>„Notatnik, powiedz”</b>Co mam w kalendarzu?</p>
           </div>
           <details *ngIf="latency">
-            <summary>Czas odpowiedzi · {{ latency.total }} s</summary>
-            <p>Transkrypcja: {{ latency.audio }} s<br>Analiza i operacje: {{ latency.work }} s<br>Lektor: {{ latency.speech }} s<br>Przesył i pozostałe: {{ latency.rest }} s</p>
+            <summary>Do wyświetlenia odpowiedzi · {{ latency.total }} s</summary>
+            <p>Transkrypcja: {{ latency.audio }} s<br>Analiza i operacje: {{ latency.work }} s<br>Lektor: {{ latency.speech }}<br>Przesył i pozostałe: {{ latency.rest }} s</p>
           </details>
         </div>
         <div class="side-panel" #viewPanel>
@@ -232,7 +231,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.connected = c;
         if (!c) {
           // Odpowiedź na wysłane nagranie już nie przyjdzie – nie blokuj nasłuchiwania
-          if (this.status === 'processing') this.finishProcessing();
+          if (this.status === 'processing' || this.status === 'responding') this.finishProcessing();
         }
       })
     );
@@ -252,7 +251,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.subs.add(
       this.voice.voiceEvent.subscribe(async ({ wakeWord, audioBlob, text }) => {
         this.started = performance.now();
-        this.setStatus('processing', text ? 'Przetwarzam polecenie...' : 'Transkrybuję nagranie...');
+        this.setStatus('processing', text ? 'Analizuję polecenie…' : 'Wysyłam nagranie…');
         // Zabezpieczenie: backend ma limit 60 s – po 90 s bez odpowiedzi odblokuj UI
         this.clearProcessingTimeout();
         this.processingTimeout = setTimeout(() => {
@@ -283,15 +282,24 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (msg.type === 'speech') {
+      if (this.status !== 'responding') return;
+      if (this.latency) this.latency.speech = this.seconds(msg.timings?.['text_to_speech'] ?? 0) + ' s';
+      this.playOrResume(msg);
+      return;
+    }
+
     if (msg.type === 'result') {
+      if (msg.intent === 'save_note' && msg.saved_id && !msg.error) {
+        this.snack.open('Zapisano notatkę', undefined, { duration: 1800 });
+      }
       if (msg.timings) {
         const total = performance.now() - this.started;
         const audio = msg.timings['transcribe_audio'] ?? 0;
         const speech = msg.timings['text_to_speech'] ?? 0;
         const server = Object.values(msg.timings).reduce((a, b) => a + b, 0);
-        const seconds = (ms: number) => (Math.max(0, ms) / 1000).toFixed(2).replace('.', ',');
-        this.latency = { total: seconds(total), audio: seconds(audio), work: seconds(server - audio - speech),
-          speech: seconds(speech), rest: seconds(total - server) };
+        this.latency = { total: this.seconds(total), audio: this.seconds(audio), work: this.seconds(server - audio - speech),
+          speech: msg.audio_pending ? 'w toku' : this.seconds(speech) + ' s', rest: this.seconds(total - server) };
       }
       this.entries = [
         ...this.entries,
@@ -308,19 +316,26 @@ export class AppComponent implements OnInit, OnDestroy {
       }
 
       this.clearProcessingTimeout();
-      this.setStatus('idle');
-
-      // Wróć do nasłuchiwania dopiero po odczytaniu odpowiedzi – inaczej
-      // mikrofon słyszałby syntezator mowy.
-      // Gdy agent zadał pytanie – od razu nasłuchuj odpowiedzi (bez hasła).
-      const next = () =>
-        msg.awaiting_reply ? this.voice.listenForReply() : this.voice.resume();
-      if (msg.audio) {
-        this.audioPlayer.playBase64(msg.audio).then(next);
-      } else {
-        next();
+      if (msg.audio_pending) {
+        this.setStatus('responding');
+        this.processingTimeout = setTimeout(() => this.playOrResume(msg), 20_000);
+        return;
       }
+      this.playOrResume(msg);
     }
+  }
+
+  private seconds(ms: number): string {
+    return (Math.max(0, ms) / 1000).toFixed(2).replace('.', ',');
+  }
+
+  private playOrResume(msg: WsResult): void {
+    this.clearProcessingTimeout();
+    this.setStatus('idle');
+    // Nie nagrywaj lektora jako następnego polecenia.
+    const next = () => msg.awaiting_reply ? this.voice.listenForReply() : this.voice.resume();
+    if (msg.audio) void this.audioPlayer.playBase64(msg.audio).then(next);
+    else next();
   }
 
   private openView(view: NavView): void {

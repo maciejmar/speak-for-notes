@@ -1,6 +1,7 @@
 import {
   Component,
   EventEmitter,
+  Input,
   OnDestroy,
   OnInit,
   Output,
@@ -49,29 +50,37 @@ import { VoiceService } from '../../services/voice.service';
         </svg>
       </div>
       <div class="controls">
-        <h2>{{ status === 'processing' ? 'Przetwarzam…' : isRecording ? 'Nagrywam…' : isListening ? 'Słucham…' : 'Co zapisać?' }}</h2>
-        <p *ngIf="isListening || statusMessage !== 'Naciśnij mikrofon, aby aktywować'">{{ statusMessage }}</p>
+        <h2>{{ status === 'processing' ? (stage || 'Przetwarzam…') : status === 'responding' ? 'Lektor…' : isRecording ? 'Nagrywam…' : isListening ? 'Słucham…' : 'Co zapisać?' }}</h2>
+        <p *ngIf="!busy && (isListening || statusMessage !== 'Naciśnij mikrofon, aby aktywować')">{{ statusMessage }}</p>
         <div class="actions">
-          <button type="button" class="mic-btn" [disabled]="status === 'processing'" (click)="toggleListening()">
+          <button type="button" class="mic-btn" [disabled]="busy" (click)="toggleListening()">
             <mat-icon>{{ isListening ? 'mic_off' : 'mic' }}</mat-icon>{{ isListening ? 'Wyłącz mikrofon' : 'Włącz mikrofon' }}
           </button>
           <button type="button" *ngIf="isRecording" (click)="stopRecording()"><mat-icon>stop</mat-icon>Wyślij</button>
         </div>
         <div class="options" *ngIf="!isRecording">
           <label class="pause-choice">Cisza
-            <select [value]="voice.silenceMs" (change)="voice.setQuickPause(pause.value === '1200')" #pause>
+            <select [value]="voice.silenceMs" (change)="voice.setSilence(pause.value)" #pause>
+              <option value="700">0,7 s</option>
               <option value="1200">1,2 s</option>
               <option value="2000">2 s</option>
             </select>
           </label>
           <label><input type="checkbox" [checked]="speak" (change)="toggleSpeech()">Lektor</label>
         </div>
+        <div class="preview-choice" *ngIf="voice.previewSupported && (!isRecording || voice.previewEnabled)">
+          <label><input #preview type="checkbox" [checked]="voice.previewEnabled"
+            (change)="voice.setPreview(preview.checked)" aria-describedby="preview-info">Podgląd na żywo</label>
+          <small id="preview-info">Przeglądarka może wysłać nagranie do dostawcy rozpoznawania mowy. Ostateczny tekst ustala Whisper.</small>
+        </div>
+        <p class="live-preview" *ngIf="isRecording && voice.previewText"><strong>Wstępnie:</strong> {{ voice.previewText }}</p>
       </div>
     </div>
   `,
   styleUrls: ['./voice-recorder.component.scss'],
 })
 export class VoiceRecorderComponent implements OnInit, OnDestroy {
+  @Input() stage = '';
   @Output() connected = new EventEmitter<boolean>();
 
   isListening = false;
@@ -79,6 +88,7 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
   statusMessage = 'Naciśnij mikrofon, aby aktywować';
 
   status: AppStatus = 'idle';
+  get busy(): boolean { return this.status === 'processing' || this.status === 'responding'; }
 
   private subs = new Subscription();
 

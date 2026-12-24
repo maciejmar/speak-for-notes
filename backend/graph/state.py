@@ -77,6 +77,15 @@ class IntentResult(BaseModel):
     reasoning: str = ""
 
 
+class CombinedIntentResult(IntentResult):
+    """Pola notatki sprawdzamy osobno, by nie odrzucać poprawnej intencji."""
+
+    category: str = ""
+    content: str = ""
+    needs_clarification: bool = False
+    question: str = ""
+
+
 class CategoryResult(BaseModel):
     """Wynik kategoryzacji notatki przez LLM."""
 

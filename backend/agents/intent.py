@@ -13,8 +13,9 @@ from datetime import date, timedelta
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from backend.agents.categorization import CATEGORY_RULES, note_update
 from backend.agents.ollama_utils import invoke_llm
-from backend.graph.state import IntentResult, NotebookState
+from backend.graph.state import CombinedIntentResult, IntentResult, NotebookState
 
 _SYSTEM_PROMPT = """Jesteś asystentem klasyfikującym polecenia głosowe w języku polskim.
 
@@ -26,12 +27,13 @@ Analizuj transkrypcję i zwróć JSON zgodny ze schematem:
   "calendar_time": "",
   "calendar_location": "",
   "calendar_description": "",
-  "reasoning": ""
+
+  "reasoning": "<krótkie uzasadnienie>"
 }
 
 Zasady:
 - "save_note": użytkownik podaje adres, myśl, zadanie, obserwację do zapisania
-- "add_calendar": mención o spotkaniu, wydarzeniu, terminie (np. „jutro o 15", „w środę meeting")
+- "add_calendar": wzmianka o spotkaniu, wydarzeniu, terminie (np. „jutro o 15", „w środę meeting")
 - "respond": pytanie lub prośba o informację (zaczyna się od „powiedz", „co to", „wyjaśnij", „dlaczego" itp.)
 - "unknown": niejasne lub brak sensownej treści
 - Polecenia dotyczące ISTNIEJĄCYCH notatek (usuń, przenieś, popraw, zmień) oraz
@@ -42,7 +44,13 @@ Zasady:
 
 Dla "add_calendar" wyekstrahuj dostępne pola kalendarza.
 Data powinna być w formacie YYYY-MM-DD jeśli możliwa, inaczej jako opis słowny.
-Zwróć TYLKO JSON, bez komentarzy."""
+Nie zgaduj brakującego terminu – pozostaw calendar_date puste."""
+
+_COMBINED_PROMPT = _SYSTEM_PROMPT + """
+Rozszerz powyższy JSON o category, content, needs_clarification i question.
+Tylko dla "save_note" wypełnij te pola
+według poniższych zasad. Dla innych intencji pozostaw je puste i false.
+""" + CATEGORY_RULES
 
 
 _WEEKDAYS_PL = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
@@ -95,7 +103,7 @@ async def classify_intent(state: NotebookState) -> dict:
     Węzeł LangGraph: klasyfikuj intencję użytkownika.
 
     Wejście:  state.transcription
-    Wyjście:  state.intent + pola kalendarza
+    Wyjście:  state.intent + pola kalendarza lub gotowa notatka
     """
     if state.error or state.intent:  # intencję mógł już ustalić agent dopytań
         return {}
@@ -109,15 +117,18 @@ async def classify_intent(state: NotebookState) -> dict:
 
     try:
         messages = [
-            SystemMessage(content=f"{_SYSTEM_PROMPT}\n\n{_today_context()}"),
+            SystemMessage(content=f"{_COMBINED_PROMPT}\n\n{_today_context()}\nZwróć TYLKO JSON."),
             HumanMessage(content=f"Transkrypcja: {state.transcription}"),
         ]
 
-        result: IntentResult = await invoke_llm(
-            messages, schema=IntentResult, agent_name="intent"
-        )
+        try:
+            result = await invoke_llm(messages, schema=CombinedIntentResult, agent_name="intent")
+        except ValueError:
+            # Zachowaj starszą ścieżkę, gdy model nie zwróci pełnego JSON.
+            intent_prompt = SystemMessage(content=f"{_SYSTEM_PROMPT}\n\n{_today_context()}\nZwróć TYLKO JSON.")
+            result = await invoke_llm([intent_prompt, messages[-1]], schema=IntentResult, agent_name="intent")
 
-        return {
+        update = {
             "intent": result.intent,
             "calendar_title": result.calendar_title,
             "calendar_date": _fix_weekday_date(state.transcription, result.calendar_date),
@@ -125,6 +136,9 @@ async def classify_intent(state: NotebookState) -> dict:
             "calendar_location": result.calendar_location,
             "calendar_description": result.calendar_description,
         }
+        if result.intent == "save_note" and isinstance(result, CombinedIntentResult):
+            update.update(note_update(state, result))
+        return update
 
     except Exception as e:
         return {"intent": "unknown", "error": f"Błąd klasyfikacji: {e}"}

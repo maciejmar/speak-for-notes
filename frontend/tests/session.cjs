@@ -17,7 +17,8 @@ async function check(browser) {
     window.microphone = false;
     navigator.mediaDevices.getUserMedia = async () => { window.microphone = true; throw Error('mic'); };
   });
-  await page.routeWebSocket('**/ws', () => calls.push('ws'));
+  let connection;
+  await page.routeWebSocket('**/ws', ws => { connection = ws; calls.push('ws'); });
   await page.route('**/*', route => {
     const request = route.request();
     const { origin, pathname } = new URL(request.url());
@@ -66,6 +67,19 @@ async function check(browser) {
   assert.deepEqual(calls, ['GET /api/auth/me', 'POST /api/auth/login']);
   await submit('Zaloguj się');
   assert.equal(await page.getByRole('tab').count(), 3);
+  await page.locator('.connection.online').waitFor({state: 'attached'});
+  connection.send(JSON.stringify({type: 'result', response_text: 'Test lektora',
+    audio_pending: true, timings: {transcribe_audio: 900, classify_intent: 250}}));
+  await page.getByText('Test lektora', {exact: true}).waitFor();
+  connection.send(JSON.stringify({type: 'speech', audio: null, timings: {text_to_speech: 1250}}));
+  await page.locator('details').click();
+  await page.getByText(/Lektor: 1,25 s/).waitFor();
+  assert.equal(await page.locator('.entry').count(), 1);
+  connection.send(JSON.stringify({type: 'result', response_text: 'Test zapisu',
+    intent: 'save_note', saved_id: 'a123', audio_pending: true}));
+  await page.getByText('Zapisano notatkę', {exact: true}).waitFor();
+  connection.send(JSON.stringify({type: 'speech', audio: null}));
+  assert.equal(await page.locator('.entry').count(), 2);
   await page.reload();
   await button('Wyloguj').click();
   await button('Zaloguj się').waitFor();

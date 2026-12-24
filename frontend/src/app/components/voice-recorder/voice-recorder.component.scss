@@ -57,6 +57,10 @@ button {
   &:hover { background: white; }
   &:disabled { opacity: .7; }
 }
+h2, .live-preview { overflow-wrap: anywhere; }
+.preview-choice { font-size: 14px; }
+.preview-choice label { display: inline-flex; }
+.preview-choice small { display: block; line-height: 1.4; }
 .options { gap: 20px; font-size: 14px; }
 label { min-height: 44px; cursor: pointer; }
 select { color: white; border: 0; font: inherit; background: transparent; height: 44px; cursor: pointer; }

@@ -12,13 +12,15 @@ export type AppStatus =
 export interface WsMessage {
   type: 'audio' | 'text' | 'reset';
   speak?: boolean;
+  split_audio?: boolean;
   wake_word?: WakeWordType;
   data?: string; // base64 audio
   text?: string; // polecenie rozpoznane w przeglądarce
 }
 
 export interface WsResult {
-  type: 'result' | 'status' | 'error';
+  type: 'result' | 'status' | 'error' | 'speech';
+  audio_pending?: boolean;
   timings?: Record<string, number>;
   // result
   transcription?: string;

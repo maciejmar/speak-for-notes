@@ -1,7 +1,7 @@
 """Narzędzia MCP do zarządzania notatkami – zapis do JSON + Qdrant."""
 
 import json
-import sys
+import logging
 import uuid
 from datetime import datetime
 
@@ -10,7 +10,10 @@ from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from backend.config import settings
+from backend.rag import index_queue
 from backend.rag.collection import collection_name
+
+log = logging.getLogger(__name__)
 
 CATEGORIES = ["address", "thought", "task", "event", "general"]
 
@@ -31,9 +34,11 @@ def _load_notes() -> dict:
 
 def _persist_notes(notes: dict) -> None:
     settings.user_dir.mkdir(parents=True, exist_ok=True)
-    settings.notes_file.write_text(
+    temp = settings.notes_file.with_suffix(".json.tmp")
+    temp.write_text(
         json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    temp.replace(settings.notes_file)
 
 
 def _qdrant() -> AsyncQdrantClient:
@@ -52,11 +57,56 @@ async def _ensure_collection(client: AsyncQdrantClient) -> None:
 
 
 async def _embed(text: str) -> list[float]:
-    openai = AsyncOpenAI(api_key=settings.openai_api_key)
-    response = await openai.embeddings.create(
-        input=text, model=settings.embedding_model
-    )
-    return response.data[0].embedding
+    async with AsyncOpenAI(api_key=settings.openai_api_key) as openai:
+        response = await openai.embeddings.create(input=text, model=settings.embedding_model)
+        return response.data[0].embedding
+
+
+def _current_note(note_id: str) -> dict | None:
+    notes = _load_notes()
+    found = _find_note(notes, note_id)
+    if not found:
+        return None
+    cat, i = found
+    return {**notes[cat][i], "category": cat}
+
+
+async def _note_vector(note: dict) -> list[float]:
+    return await _embed("\n".join(filter(None, [note["content"], note.get("enrichment")])))
+
+
+async def _write_index(note_id: str, note: dict | None, vector: list[float] | None) -> None:
+    from qdrant_client.models import FilterSelector
+
+    name = collection_name()
+    client = _qdrant()
+    try:
+        if note is not None:
+            await _ensure_collection(client)
+        elif not await client.collection_exists(name):
+            return
+        # Older entries and the manual reindexer use random point IDs.
+        await client.delete(collection_name=name, points_selector=FilterSelector(filter=_note_filter(note_id)))
+        if note is not None:
+            payload = {key: note.get(key, "") for key in (
+                "category", "content", "raw_transcription", "enrichment", "created_at"
+            )}
+            point = PointStruct(
+                id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}/{note_id}")),
+                vector=vector, payload={"note_id": note_id, **payload},
+            )
+            await client.upsert(collection_name=name, points=[point])
+    finally:
+        await client.close()
+
+
+async def _sync_index(note_id: str, note: dict | None) -> None:
+    try:
+        vector = await _note_vector(note) if note else None
+        await _write_index(note_id, note, vector)
+        index_queue.done(note_id)
+    except Exception as exc:
+        log.warning("Index update deferred: %s", type(exc).__name__)
 
 
 async def save_note(
@@ -92,36 +142,8 @@ async def save_note(
 
     notes = _load_notes()
     notes[category].append(note)
+    index_queue.enqueue(note_id)
     _persist_notes(notes)
-
-    # Zapisz embedding do Qdrant
-    try:
-        text_to_embed = "\n".join(filter(None, [content, enrichment]))
-        embedding = await _embed(text_to_embed)
-
-        client = _qdrant()
-        await _ensure_collection(client)
-        await client.upsert(
-            collection_name=collection_name(),
-            points=[
-                PointStruct(
-                    id=str(uuid.uuid4()),
-                    vector=embedding,
-                    payload={
-                        "note_id": note_id,
-                        "category": category,
-                        "content": content,
-                        "raw_transcription": raw_transcription,
-                        "enrichment": enrichment,
-                        "created_at": note["created_at"],
-                    },
-                )
-            ],
-        )
-        await client.close()
-    except Exception as e:
-        # Notatka i tak jest w JSON. Log na stderr – stdout to kanał protokołu MCP.
-        print(f"[save_note] Nie udało się zaindeksować notatki {note_id} w Qdrant: {e!r}", file=sys.stderr)
 
     label = CATEGORY_LABELS.get(category, category)
     return f"✅ Notatka zapisana (ID: {note_id}) w kategorii '{label}'"
@@ -216,26 +238,17 @@ async def delete_note(note_id: str) -> str:
     Returns:
         Potwierdzenie albo komunikat o błędzie.
     """
-    notes = _load_notes()
-    found = _find_note(notes, note_id)
-    if not found:
-        return f"❌ Nie znaleziono notatki o ID {note_id}"
-    cat, i = found
-    note = notes[cat].pop(i)
-    _archive(note)
-    _persist_notes(notes)
-
-    try:
-        from qdrant_client.models import FilterSelector
-
-        client = _qdrant()
-        await client.delete(
-            collection_name=collection_name(),
-            points_selector=FilterSelector(filter=_note_filter(note_id)),
-        )
-        await client.close()
-    except Exception as e:
-        print(f"[delete_note] Qdrant: {e!r}", file=sys.stderr)
+    async with index_queue.lock(note_id):
+        notes = _load_notes()
+        found = _find_note(notes, note_id)
+        if not found:
+            return f"❌ Nie znaleziono notatki o ID {note_id}"
+        cat, i = found
+        note = notes[cat].pop(i)
+        _archive(note)
+        index_queue.enqueue(note_id)
+        _persist_notes(notes)
+        await _sync_index(note_id, None)
 
     return f"✅ Usunięto notatkę {note_id}"
 
@@ -253,29 +266,32 @@ async def move_note(note_id: str, category: str) -> str:
     """
     if category not in CATEGORIES:
         return f"❌ Nieznana kategoria {category}"
-    notes = _load_notes()
-    found = _find_note(notes, note_id)
-    if not found:
-        return f"❌ Nie znaleziono notatki o ID {note_id}"
-    cat, i = found
-    if cat == category:
-        return f"✅ Notatka {note_id} już jest w tej kategorii"
-    note = notes[cat].pop(i)
-    note["category"] = category
-    notes.setdefault(category, []).append(note)
-    notes[category].sort(key=lambda n: n.get("created_at", ""))
-    _persist_notes(notes)
-
-    try:
-        client = _qdrant()
-        await client.set_payload(
-            collection_name=collection_name(),
-            payload={"category": category},
-            points=_note_filter(note_id),
-        )
-        await client.close()
-    except Exception as e:
-        print(f"[move_note] Qdrant: {e!r}", file=sys.stderr)
+    async with index_queue.lock(note_id):
+        notes = _load_notes()
+        found = _find_note(notes, note_id)
+        if not found:
+            return f"❌ Nie znaleziono notatki o ID {note_id}"
+        cat, i = found
+        if cat == category:
+            return f"✅ Notatka {note_id} już jest w tej kategorii"
+        note = notes[cat].pop(i)
+        note["category"] = category
+        notes.setdefault(category, []).append(note)
+        notes[category].sort(key=lambda n: n.get("created_at", ""))
+        _persist_notes(notes)
+        try:
+            client = _qdrant()
+            try:
+                await client.set_payload(
+                    collection_name=collection_name(),
+                    payload={"category": category},
+                    points=_note_filter(note_id),
+                )
+            finally:
+                await client.close()
+        except Exception as exc:
+            index_queue.enqueue(note_id)
+            log.warning("Index move deferred: %s", type(exc).__name__)
 
     return f"✅ Przeniesiono notatkę {note_id} do kategorii '{CATEGORY_LABELS[category]}'"
 
@@ -291,45 +307,17 @@ async def update_note(note_id: str, content: str) -> str:
     Returns:
         Potwierdzenie albo komunikat o błędzie.
     """
-    notes = _load_notes()
-    found = _find_note(notes, note_id)
-    if not found:
-        return f"❌ Nie znaleziono notatki o ID {note_id}"
-    cat, i = found
-    note = notes[cat][i]
-    note["content"] = content
-    note["updated_at"] = datetime.now().isoformat()
-    _persist_notes(notes)
-
-    try:
-        from qdrant_client.models import FilterSelector
-
-        embedding = await _embed("\n".join(filter(None, [content, note.get("enrichment", "")])))
-        client = _qdrant()
-        await _ensure_collection(client)
-        await client.delete(
-            collection_name=collection_name(),
-            points_selector=FilterSelector(filter=_note_filter(note_id)),
-        )
-        await client.upsert(
-            collection_name=collection_name(),
-            points=[
-                PointStruct(
-                    id=str(uuid.uuid4()),
-                    vector=embedding,
-                    payload={
-                        "note_id": note_id,
-                        "category": cat,
-                        "content": content,
-                        "raw_transcription": note.get("raw_transcription", ""),
-                        "enrichment": note.get("enrichment", ""),
-                        "created_at": note.get("created_at", ""),
-                    },
-                )
-            ],
-        )
-        await client.close()
-    except Exception as e:
-        print(f"[update_note] Qdrant: {e!r}", file=sys.stderr)
+    async with index_queue.lock(note_id):
+        notes = _load_notes()
+        found = _find_note(notes, note_id)
+        if not found:
+            return f"❌ Nie znaleziono notatki o ID {note_id}"
+        cat, i = found
+        note = notes[cat][i]
+        note["content"] = content
+        note["updated_at"] = datetime.now().isoformat()
+        index_queue.enqueue(note_id)
+        _persist_notes(notes)
+        await _sync_index(note_id, {**note, "category": cat})
 
     return f"✅ Zmieniono treść notatki {note_id}"

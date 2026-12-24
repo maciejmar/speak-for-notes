@@ -14,7 +14,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.agents.followup import CLARIFICATION_MARKER
 from backend.agents.ollama_utils import invoke_llm
-from backend.graph.state import CategoryResult, NotebookState
+from backend.graph.state import CategoryResult, CombinedIntentResult, NotebookState
 
 _SYSTEM_PROMPT = """Jesteś asystentem kategoryzującym notatki głosowe w języku polskim.
 
@@ -25,9 +25,9 @@ Analizuj treść i zwróć JSON:
   "needs_clarification": false,
   "question": "",
   "reasoning": "<krótkie uzasadnienie>"
-}
+}"""
 
-Zasady kategoryzacji:
+CATEGORY_RULES = """Zasady kategoryzacji:
 - "address": ulica, numer domu, miasto, numer telefonu, email, strona www
 - "thought": idea, myśl filozoficzna, obserwacja, coś do przemyślenia
 - "task": coś co trzeba zrobić, kupić, załatwić, zadzwonić
@@ -35,7 +35,8 @@ Zasady kategoryzacji:
 - "general": wszystko inne
 
 Dla "content": usuń słowa-zainicjatora (np. "zapisz", "notatka"), popraw
-interpunkcję i sformatuj jako zwięzłą notatkę.
+interpunkcję i sformatuj jako zwięzłą notatkę. Nie streszczaj, zachowaj wszystkie
+szczegóły, nazwy, liczby i negacje.
 
 Jeśli użytkownik sam wskazał kategorię (np. „do zadań”, „jako adres”, „to myśl”),
 użyj jej.
@@ -46,9 +47,32 @@ poprawka) w jedną notatkę – nie przepisuj samego „tak” ani pytania.
 
 "needs_clarification": true TYLKO gdy nie da się ustalić, CO zapisać (np. same słowa
 „zapisz to” bez treści, urwane zdanie). Wtedy w "question" zadaj jedno krótkie
-pytanie po polsku. Niepewność co do kategorii to nie powód – wybierz najbliższą.
+pytanie po polsku. Niepewność co do kategorii to nie powód – wybierz najbliższą."""
 
-Zwróć TYLKO JSON."""
+
+def note_update(state: NotebookState, result: CategoryResult | CombinedIntentResult) -> dict:
+    """Pusty wynik oznacza konieczność osobnej kategoryzacji."""
+    if getattr(result, "needs_clarification", False) and CLARIFICATION_MARKER not in (state.transcription or ""):
+        question = result.question.strip()
+        if not question:
+            return {}
+        return {
+            "response_text": question,
+            "awaiting_reply": True,
+            "pending_action": {
+                "type": "save_note",
+                "transcription": state.transcription,
+                "question": question,
+            },
+        }
+
+    try:
+        note = CategoryResult.model_validate(result, from_attributes=True)
+    except ValueError:
+        return {}
+    if not note.content.strip():
+        return {}
+    return {"note_category": note.category, "note_content": note.content}
 
 
 async def categorize_note(state: NotebookState) -> dict:
@@ -58,12 +82,12 @@ async def categorize_note(state: NotebookState) -> dict:
     Wejście:  state.transcription
     Wyjście:  state.note_category, state.note_content
     """
-    if state.error:
+    if state.error or (state.note_category and (state.note_content or "").strip()):
         return {}
 
     try:
         messages = [
-            SystemMessage(content=_SYSTEM_PROMPT),
+            SystemMessage(content=f"{_SYSTEM_PROMPT}\n\n{CATEGORY_RULES}\n\nZwróć TYLKO JSON."),
             HumanMessage(content=f"Treść do skategoryzowania: {state.transcription}"),
         ]
 
@@ -71,21 +95,9 @@ async def categorize_note(state: NotebookState) -> dict:
             messages, schema=CategoryResult, agent_name="categorization"
         )
 
-        already_clarified = CLARIFICATION_MARKER in (state.transcription or "")
-        if result.needs_clarification and result.question and not already_clarified:
-            return {
-                "response_text": result.question,
-                "awaiting_reply": True,
-                "pending_action": {
-                    "type": "save_note",
-                    "transcription": state.transcription,
-                    "question": result.question,
-                },
-            }
-
-        return {
-            "note_category": result.category,
-            "note_content": result.content,
+        return note_update(state, result) or {
+            "note_category": "general",
+            "note_content": state.transcription,
         }
 
     except Exception as e:

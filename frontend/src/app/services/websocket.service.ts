@@ -6,6 +6,7 @@ import { WsMessage, WsResult, WakeWordType } from '../models/notebook.models';
 @Injectable({ providedIn: 'root' })
 export class WebSocketService implements OnDestroy {
   private socket: WebSocket | null = null;
+  private requestBinary = true;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   private connected$ = new BehaviorSubject<boolean>(false);
@@ -19,9 +20,11 @@ export class WebSocketService implements OnDestroy {
 
     const wsUrl = environment.wsUrl ||
       `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
-    this.socket = new WebSocket(wsUrl);
+    let opened = false;
+    this.socket = this.requestBinary ? new WebSocket(wsUrl, 'notebook.webm.v1') : new WebSocket(wsUrl);
 
     this.socket.onopen = () => {
+      opened = true;
       this.connected$.next(true);
     };
 
@@ -36,6 +39,7 @@ export class WebSocketService implements OnDestroy {
 
     this.socket.onclose = (event) => {
       if (event.target !== this.socket) return;
+      if (!opened) this.requestBinary = false;
       this.connected$.next(false);
       if (event.code === 4401) {
         window.location.reload();
@@ -64,15 +68,21 @@ export class WebSocketService implements OnDestroy {
 
   /** Krótkie polecenie rozpoznane już w przeglądarce – bez nagrania audio. */
   sendText(text: string, wakeWord: WakeWordType, speak: boolean): void {
-    this.send({ type: 'text', speak, wake_word: wakeWord, text });
+    this.send({ type: 'text', speak, split_audio: true, wake_word: wakeWord, text });
   }
 
   sendAudio(audioBlob: Blob, wakeWord: WakeWordType, speak: boolean): Promise<void> {
+    if (this.socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Brak połączenia'));
+    if (this.socket.protocol === 'notebook.webm.v1') {
+      const flags = {save: 0, respond: 2, followup: 4}[wakeWord] | Number(speak);
+      this.socket.send(new Blob([new Uint8Array([flags]), audioBlob]));
+      return Promise.resolve();
+    }
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => {
         const base64 = (reader.result as string).split(',')[1];
-        this.send({ type: 'audio', speak, wake_word: wakeWord, data: base64 });
+        this.send({ type: 'audio', speak, split_audio: true, wake_word: wakeWord, data: base64 });
         resolve();
       };
       reader.onerror = reject;

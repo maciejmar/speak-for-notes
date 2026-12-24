@@ -21,6 +21,26 @@ class PrivateApiTest(unittest.TestCase):
         self.client = self.enterContext(TestClient(app, base_url=self.url,
                                                    headers={'origin': self.url}))
 
+    def test_index_worker_lifetime(self):
+        import asyncio
+        import threading
+        from backend.main import app
+
+        started = threading.Event()
+        stopped = threading.Event()
+
+        async def service():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        with patch('backend.main.index_worker', service, create=True):
+            with TestClient(app):
+                self.assertTrue(started.wait(0.5))
+            self.assertTrue(stopped.is_set())
+
     def test_api_denies_anonymous_access(self):
         for path in ('notes', 'notes/search?q=abc', 'categories', 'costs', 'calendar', 'search-health', 'admin/users'):
             with self.subTest(path=path):
@@ -62,6 +82,65 @@ class PrivateApiTest(unittest.TestCase):
         self.register('new@example.org')
         self.assertNotIn('paczki', self.client.get('/api/notes/search?q=paczki&semantic=false').json()['results'])
         self.assertEqual(self.client.get('/api/costs').json()['total_input_tokens'], 0)
+
+    def test_lossless_audio_transport(self):
+        from unittest.mock import AsyncMock
+
+        self.register('audio@example.org')
+        body = bytes(range(256)) * 32
+        create = AsyncMock(return_value='Pokaż kalendarz')
+        client = SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create)))
+        with patch('backend.agents.transcription._client', client), self.client.websocket_connect(
+            'wss://testserver/ws', subprotocols=['notebook.webm.v1']
+        ) as ws:
+            self.assertEqual(ws.accepted_subprotocol, 'notebook.webm.v1')
+            ws.send_bytes(b'\x02' + body)  # respond bez lektora
+            packet = ws.receive_json()
+            while packet['type'] == 'status':
+                packet = ws.receive_json()
+            self.assertEqual(packet['open_view'], 'calendar')
+            assert create.await_args is not None
+            self.assertEqual(create.await_args.kwargs['file'].getvalue(), body)
+            self.assertFalse(packet['audio'])
+            ws.send_bytes(b'\xff')
+            self.assertEqual(ws.receive_json()['type'], 'error')
+            create.assert_awaited_once()
+
+    def test_answer_before_speech_and_no_duplicate_result(self):
+        import threading
+
+        release = threading.Event()
+        timed_out = threading.Event()
+
+        def delayed_voice(*args):
+            if not release.wait(1.5):
+                timed_out.set()
+
+        self.register('speech@example.org')
+        synth = self.enterContext(patch('backend.agents.response.gTTS'))
+        synth.return_value.write_to_fp.side_effect = delayed_voice
+        with self.client.websocket_connect('wss://testserver/ws') as ws:
+            request = {'type': 'text', 'text': 'Pokaż kalendarz', 'wake_word': 'respond', 'speak': True}
+
+            def receive():
+                message = ws.receive_json()
+                while message['type'] == 'status':
+                    message = ws.receive_json()
+                return message
+
+            ws.send_json({**request, 'split_audio': True})
+            first = receive()
+            release.set()
+            self.assertFalse(timed_out.is_set(), 'navigation blocked on speech')
+            self.assertEqual(first['open_view'], 'calendar')
+            self.assertTrue(first['audio_pending'])
+            self.assertEqual(receive()['type'], 'speech')
+            ws.send_json({**request, 'speak': False, 'split_audio': True})
+            self.assertFalse(receive().get('audio_pending'))
+            self.assertEqual(synth.call_count, 1)
+            ws.send_json(request)  # starsza aplikacja PWA
+            self.assertEqual(receive()['type'], 'result')
+            self.assertEqual(synth.call_count, 2)
 
     def test_session_bound_to_notebook_and_socket(self):
         owner = self.register('owner@example.org')

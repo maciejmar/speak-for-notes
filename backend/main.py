@@ -15,7 +15,7 @@ import asyncio
 import base64
 import json
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import perf_counter
 from weakref import WeakValueDictionary
@@ -26,9 +26,11 @@ from fastapi.staticfiles import StaticFiles
 
 from backend import accounts, tenant
 from backend.agents.ollama_utils import get_cost_summary
+from backend.agents.response import text_to_speech
 from backend.agents.transcription import close_transcriber
 from backend.graph.notebook_graph import notebook_graph
 from backend.graph.state import NotebookState
+from backend.rag.index_queue import worker as index_worker
 from backend.mcp.tools.calendar_tool import get_calendar_events
 from backend.mcp.tools.notes_tool import get_notes, list_categories, search_notes_semantic
 
@@ -39,9 +41,13 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     accounts.initialize()
+    indexing = asyncio.create_task(index_worker(), name='notebook-index')
     try:
         yield
     finally:
+        indexing.cancel()
+        with suppress(asyncio.CancelledError):
+            await indexing
         await close_transcriber()
 
 
@@ -88,7 +94,8 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 async def _conversation(websocket: WebSocket):
-    await websocket.accept()
+    protocol = 'notebook.webm.v1' if 'notebook.webm.v1' in websocket.scope.get('subprotocols', []) else None
+    await websocket.accept(subprotocol=protocol)
     uid = tenant.user_id()
     writer = _writers.setdefault(uid, asyncio.Lock())
     conversation_messages: list = []
@@ -97,14 +104,25 @@ async def _conversation(websocket: WebSocket):
 
     try:
         while True:
-            raw = await websocket.receive_text()
+            frame = await websocket.receive()
+            if frame['type'] == 'websocket.disconnect':
+                return
             try:
                 if accounts.socket_user(websocket)['id'] != uid:
                     raise HTTPException(401)
             except HTTPException:
                 await websocket.close(code=4401)
                 return
-            payload = json.loads(raw)
+            binary = frame.get('bytes')
+            if binary is not None:
+                # Jeden bajt opcji, potem oryginalny WebM (bez konwersji do Base64).
+                if not protocol or not 1 < len(binary) <= 6_000_001 or binary[0] > 5:
+                    await websocket.send_json({'type': 'error', 'message': 'Nieprawidłowe nagranie.'})
+                    continue
+                payload = {'type': 'audio', 'split_audio': True, 'speak': bool(binary[0] & 1),
+                           'wake_word': ('save', 'respond', 'followup')[binary[0] >> 1]}
+            else:
+                payload = json.loads(frame['text'])
 
             msg_type = payload.get("type")
 
@@ -121,7 +139,7 @@ async def _conversation(websocket: WebSocket):
                     await websocket.send_json({'type': 'error', 'message': 'Za długa wiadomość.'})
                     continue
 
-                if msg_type == "audio" and not audio_b64:
+                if msg_type == "audio" and not audio_b64 and binary is None:
                     await websocket.send_text(
                         json.dumps({"type": "error", "message": "Brak danych audio."})
                     )
@@ -132,13 +150,13 @@ async def _conversation(websocket: WebSocket):
                     )
                     continue
 
-                audio_bytes = base64.b64decode(audio_b64) if audio_b64 else None
+                if binary is not None:
+                    audio_bytes = binary[1:]
+                else:
+                    audio_bytes = base64.b64decode(audio_b64) if audio_b64 else None
 
                 # Statusy pośrednie
-                await _send_status(
-                    websocket,
-                    "Transkrybuję nagranie..." if audio_bytes else "Rozpoznaję intencję...",
-                )
+                await _send_status(websocket, 'Rozpoznaję mowę…' if audio_bytes else 'Analizuję polecenie…', text)
 
                 # Uruchom graf LangGraph
                 if wake_word not in ("save", "respond", "followup"):
@@ -156,8 +174,10 @@ async def _conversation(websocket: WebSocket):
                 try:
                     final_state: dict = {}
                     timings = {}
-                    previous = perf_counter()
+                    queued = perf_counter()
                     async with asyncio.timeout(60.0), writer:
+                        previous = perf_counter()
+                        timings['queue'] = round((previous - queued) * 1000)
                         # Strumieniuj graf, żeby użytkownik widział, na jakim
                         # etapie jest przetwarzanie (a nie tylko „Transkrybuję...”).
                         async for mode, chunk in notebook_graph.astream(
@@ -170,9 +190,12 @@ async def _conversation(websocket: WebSocket):
                                 now = perf_counter()
                                 timings[node] = round((now - previous) * 1000)
                                 previous = now
-                                if node == "generate_response" and not initial_state.speak:
-                                    continue
                                 status = _NEXT_STEP_STATUS.get(node)
+                                if node == 'categorize_note' and isinstance(update, dict):
+                                    if update.get('awaiting_reply'):
+                                        status = 'Przygotowuję pytanie…'
+                                    elif update.get('note_category', final_state.get('note_category')) == 'thought':
+                                        status = 'Sprawdzam źródła…'
                                 if status:
                                     preview = None
                                     if node == "transcribe_audio" and isinstance(update, dict):
@@ -199,7 +222,6 @@ async def _conversation(websocket: WebSocket):
                 pending_action = fs.get("pending_action")
 
                 # Odpowiedź
-                tts_audio = fs.get("tts_audio")
                 if fs.get('error'):
                     await websocket.send_json({'type': 'error', 'message': 'Nie udało się dokończyć polecenia.'})
                     continue
@@ -216,10 +238,22 @@ async def _conversation(websocket: WebSocket):
                     "open_view": fs.get("open_view"),
                     "search_query": fs.get("search_query"),
                     "changed": _changed_views(fs),
-                    "audio": base64.b64encode(tts_audio).decode() if tts_audio else None,
+                    "audio": None,
                     "error": fs.get("error"),
                 }
-                await websocket.send_text(json.dumps(result))
+                if initial_state.speak and result['response_text']:
+                    if payload.get('split_audio') is True:
+                        await websocket.send_json({**result, 'audio_pending': True})
+                        result = {'type': 'speech', 'timings': timings, 'awaiting_reply': result['awaiting_reply']}
+                    started = perf_counter()
+                    try:
+                        async with asyncio.timeout(15):
+                            audio = (await text_to_speech(NotebookState.model_validate(fs))).get('tts_audio')
+                    except (TimeoutError, ValueError):
+                        audio = None
+                    timings['text_to_speech'] = round((perf_counter() - started) * 1000)
+                    result['audio'] = base64.b64encode(audio).decode() if audio else None
+                await websocket.send_json(result)
 
             # ── Reset konwersacji ────────────────────────────────────────────
             elif msg_type == "reset":
@@ -242,14 +276,12 @@ async def _conversation(websocket: WebSocket):
 
 # Status wysyłany po zakończeniu danego węzła – opisuje następny krok.
 _NEXT_STEP_STATUS: dict[str, str] = {
-    "transcribe_audio": "Rozpoznaję intencję...",
-    "resolve_followup": "Rozpoznaję intencję...",
-    "classify_intent": "Przetwarzam polecenie...",
+    "transcribe_audio": "Analizuję treść…",
+    "classify_intent": "Przygotowuję odpowiedź…",
     "categorize_note": "Zapisuję notatkę...",
     "research_topic": "Zapisuję notatkę...",
     "save_note_node": "Przygotowuję odpowiedź...",
     "add_to_calendar": "Przygotowuję odpowiedź...",
-    "generate_response": "Generuję mowę...",
 }
 
 

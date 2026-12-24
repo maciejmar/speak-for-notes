@@ -6,7 +6,7 @@ from unittest.mock import patch
 from qdrant_client import AsyncQdrantClient, models
 
 from backend.mcp.tools import notes_tool
-from backend.rag import reindex, retriever
+from backend.rag import index_queue, reindex, retriever
 from backend.rag.collection import collection_name
 from backend.tenant import scope
 from backend.config import settings
@@ -57,13 +57,16 @@ class SearchHealthTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(client, 'close'), \
              patch.object(retriever, '_get_client', return_value=client), \
              patch.object(notes_tool, '_qdrant', return_value=client), \
-             patch.object(notes_tool, '_embed', return_value=vector), \
+             patch.object(notes_tool, '_embed', return_value=vector) as embed, \
              patch.object(reindex, '_qdrant', return_value=client), \
              patch.object(reindex, '_embed', return_value=vector):
             with scope('a' * 32):
                 first = collection_name()
                 await notes_tool.save_note('task', 'first', '')
+                embed.assert_not_awaited()
                 note_id = notes_tool._load_notes()['task'][0]['id']
+                self.assertEqual((await retriever.search_health())['qdrant'], 'missing')
+                await index_queue.drain_once()
                 self.assertEqual((await retriever.search_health())['coverage'], 'complete')
             with scope('b' * 32):
                 second = collection_name()
