@@ -73,6 +73,19 @@ class NoteSearchTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(query=query):
                 self.assertIn('polisa', await notes_tool.search_notes_semantic(query))
 
+    async def test_embedding_timeout_does_not_disable_next_search(self):
+        embed = AsyncMock(side_effect=[TimeoutError(), [1.0]])
+        mock = patch.object(retriever, 'embed_text', embed)
+        mock.start()
+        self.addCleanup(mock.stop)
+        report = {}
+        result = await notes_tool.search_notes_semantic('dentysta', report=report)
+        self.assertIn('dentysty', result)
+        self.assertEqual(report['semantic'], 'embedding_timeout')
+        await notes_tool.search_notes_semantic('dentysta', report=report)
+        self.assertEqual(report['semantic'], 'ok')
+        self.client.query_points.assert_awaited_once()
+
     async def test_exact_before_semantic(self):
         self.client.query_points.return_value.points = [
             SimpleNamespace(score=.88, payload={"note_id": "b2", "content": "Warsztaty w Łodzi"})]

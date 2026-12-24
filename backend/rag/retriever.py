@@ -81,9 +81,11 @@ async def _semantic_scores(query: str, k: int, category: str, report: dict) -> d
         query_filter = None
         if category:
             query_filter = Filter(must=[FieldCondition(key="category", match=MatchValue(value=category))])
-        async with asyncio.timeout(2.5):
+        # Osobne limity mieszczą się w 8 s klienta, również po starcie procesu.
+        async with asyncio.timeout(4.5):
             vector = await embed_text(query)
-            stage = 'qdrant'
+        stage = 'qdrant'
+        async with asyncio.timeout(1.5):
             result = await _get_client().query_points(
                 collection_name=settings.qdrant_collection,
                 query=vector,
@@ -100,7 +102,8 @@ async def _semantic_scores(query: str, k: int, category: str, report: dict) -> d
         return scores
     except Exception as exc:
         report['semantic'] = stage + ('_timeout' if isinstance(exc, TimeoutError) else '_error')
-        _qdrant_down_until = time.monotonic() + _QDRANT_DOWN_TTL_S
+        if stage == 'qdrant':
+            _qdrant_down_until = time.monotonic() + _QDRANT_DOWN_TTL_S
         logger.warning("Wyszukiwanie lokalne bez wektorów (%s)", type(exc).__name__)
         return {}
 
