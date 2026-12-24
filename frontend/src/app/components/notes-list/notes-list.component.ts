@@ -37,10 +37,10 @@ import { NotesApiService } from '../../services/notes-api.service';
     <div class="notes-wrap">
       <!-- Wyszukiwarka RAG -->
       <div class="search-bar">
-        <mat-form-field appearance="outline" class="search-field">
-          <mat-label>Szukaj w notatkach (RAG)</mat-label>
+        <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+          <mat-label>Szukaj w notatkach</mat-label>
           <input matInput [(ngModel)]="searchQuery" (keyup.enter)="search()" />
-          <mat-icon matSuffix (click)="search()" style="cursor:pointer">search</mat-icon>
+          <button mat-icon-button matSuffix aria-label="Szukaj" (click)="search()"><mat-icon>search</mat-icon></button>
         </mat-form-field>
       </div>
 
@@ -69,7 +69,7 @@ import { NotesApiService } from '../../services/notes-api.service';
       <div *ngIf="searchResults" class="search-results">
         <div class="section-header">
           <mat-icon>auto_awesome</mat-icon>
-          <span>Wyniki wyszukiwania RAG: „{{ lastQuery }}"</span>
+          <span>Wyniki dla „{{ lastQuery }}”</span>
           <button mat-icon-button (click)="clearSearch()">
             <mat-icon>close</mat-icon>
           </button>
@@ -84,6 +84,10 @@ import { NotesApiService } from '../../services/notes-api.service';
 
       <!-- Lista notatek -->
       <div *ngIf="!loading && !searchResults">
+        <div class="empty-cat" *ngIf="!visibleCategories.length">
+          {{ notes ? 'Nie masz jeszcze notatek. Włącz mikrofon i powiedz „Notatnik, zapisz”.' : 'Nie udało się pobrać notatek.' }}
+          <button mat-button *ngIf="!notes" (click)="loadNotes()">Spróbuj ponownie</button>
+        </div>
         <div *ngFor="let cat of visibleCategories" class="category-section">
           <div class="section-header">
             <mat-icon [style.color]="getCategoryColor(cat)">{{ getCategoryIcon(cat) }}</mat-icon>
@@ -98,7 +102,6 @@ import { NotesApiService } from '../../services/notes-api.service';
           <mat-card
             *ngFor="let note of getNotes(cat); trackBy: trackById"
             class="note-card fade-in-up"
-            [style.border-left-color]="getCategoryColor(cat)"
           >
             <mat-card-content>
               <p class="note-content">{{ note.content }}</p>
@@ -178,8 +181,9 @@ export class NotesListComponent implements OnInit {
   }
 
   get visibleCategories(): NoteCategory[] {
+    if (!this.notes) return [];
     if (this.selectedCategory) return [this.selectedCategory as NoteCategory];
-    return Object.keys(CATEGORY_CONFIG) as NoteCategory[];
+    return this.categories.map(cat => cat.key).filter(key => this.getNotes(key).length > 0);
   }
 
   getNotes(cat: NoteCategory): Note[] {

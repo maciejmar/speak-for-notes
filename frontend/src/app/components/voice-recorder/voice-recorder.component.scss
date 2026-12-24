@@ -2,34 +2,35 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 32px 16px 24px;
-  gap: 16px;
+  padding: 24px 14px 14px;
+  gap: 12px;
 }
 
 .app-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 1.4rem;
+  text-transform: uppercase;
+  font-size: 12px;
   font-weight: 600;
-  color: #c5c5f0;
-  letter-spacing: 0.5px;
-
-  .title-icon {
-    font-size: 28px;
-    color: #7c7cff;
-  }
+  color: var(--mint);
+  letter-spacing: .16em;
 }
 
 /* ── Mikrofon ── */
 .mic-container {
   position: relative;
-  width: 120px;
+  width: 100%;
   height: 120px;
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 8px 0;
+  &:not(.active):not(.recording)::before {
+    content: '';
+    position: absolute;
+    inset: 12% 0;
+    background: repeating-linear-gradient(90deg, var(--mint) 0 2px, transparent 2px 6px);
+    opacity: .48;
+    clip-path: polygon(0 49%,7% 42%,10% 54%,16% 23%,19% 46%,24% 13%,29% 42%,34% 30%,50% 50%,66% 38%,71% 21%,75% 45%,79% 8%,84% 38%,88% 26%,94% 46%,100% 48%,100% 52%,92% 57%,87% 68%,84% 51%,79% 90%,75% 60%,71% 78%,65% 58%,50% 50%,32% 61%,26% 84%,23% 60%,18% 70%,13% 51%,8% 62%,0 51%);
+  }
 }
 
 .live {
@@ -61,7 +62,7 @@
   width: 14px;
   height: 14px;
   border-radius: 3px;
-  background: white;
+  background: #102124;
 }
 
 .studio, .portrait {
@@ -108,23 +109,18 @@
 .mic-btn {
   width: 80px !important;
   height: 80px !important;
-  background: linear-gradient(135deg, #3d3d8a, #5c5ccc) !important;
-  box-shadow: 0 8px 32px rgba(92, 92, 204, 0.4) !important;
+  background: var(--mint) !important;
+  color: #102124 !important;
+  border-radius: 50%;
+  box-shadow: 0 0 0 8px var(--panel), 0 0 0 9px #45615e, 0 0 0 16px #213532 !important;
   transition: all 0.3s ease !important;
 
-  mat-icon {
-    font-size: 36px !important;
-    width: 36px !important;
-    height: 36px !important;
-  }
-
   &.listening {
-    background: linear-gradient(135deg, #2d6a4f, #52b788) !important;
-    box-shadow: 0 8px 32px rgba(82, 183, 136, 0.4) !important;
+    box-shadow: 0 0 0 5px #213532 !important;
   }
 
   &.recording {
-    background: linear-gradient(135deg, #8b1a1a, #e63946) !important;
+    background: #ff847b !important;
     box-shadow: 0 8px 32px rgba(230, 57, 70, 0.6) !important;
     animation: recording-pulse 1s ease-in-out infinite;
   }
@@ -158,14 +154,14 @@
 
 /* ── Tekst statusu ── */
 .status-text {
-  color: #9090b8;
+  color: #e2edeb;
   font-size: 0.9rem;
   text-align: center;
   margin: 0;
   min-height: 20px;
 
   &.recording-text {
-    color: #e63946;
+    color: #ff958d;
     font-weight: 500;
   }
 }
@@ -173,7 +169,8 @@
 /* ── Hasła aktywujące ── */
 .wake-words {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   width: 100%;
   max-width: 320px;
@@ -183,42 +180,39 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px;
-  background: rgba(92, 92, 204, 0.1);
-  border: 1px solid rgba(92, 92, 204, 0.25);
-  border-radius: 24px;
-  font-size: 0.85rem;
-  color: #a0a0c8;
+  padding: 6px 8px;
+  background: #202c32;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #c1ced1;
 
   mat-icon {
-    font-size: 18px;
-    color: #7c7cff;
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    color: var(--mint);
   }
 }
 
 /* ── Stop button ── */
 .stop-btn {
-  color: #e63946 !important;
+  color: #ff958d !important;
   border-color: #e63946 !important;
 }
 
-/* ── Połączenie ── */
-.connection-indicator {
+.pause-choice {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  color: #555580;
-
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #555580;
-  }
-
-  &.connected {
-    color: #52b788;
-    .dot { background: #52b788; }
+  gap: 12px;
+  color: #a7babc;
+  font-size: 13px;
+  select {
+    color: var(--mint);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    padding: 0 10px;
+    height: 44px;
+    border-radius: 12px;
+    cursor: pointer;
   }
 }

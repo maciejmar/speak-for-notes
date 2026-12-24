@@ -46,6 +46,13 @@ import { AppStatus, WsResult } from './models/notebook.models';
     <app-pwa-banner></app-pwa-banner>
 
     <div class="app-shell">
+      <header class="masthead">
+        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+          <path d="M3 16v5m6-11v16m6-22v28m6-20v12m6-16v19m6-12v6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+        </svg>
+        <h1>Notatnik <span>głosowy</span></h1>
+        <span class="connection" [class.online]="connected">{{ connected ? 'Połączono' : 'Łączenie…' }}</span>
+      </header>
       <!-- Lewa kolumna: mikrofon + rozmowa -->
       <div class="main-panel">
         <app-voice-recorder #recorder></app-voice-recorder>
@@ -57,7 +64,8 @@ import { AppStatus, WsResult } from './models/notebook.models';
             <button
               mat-icon-button
               (click)="resetConversation()"
-              matTooltip="Resetuj rozmowę"
+              aria-label="Resetuj rozmowę" title="Resetuj rozmowę"
+              [disabled]="status === 'processing' || !entries.length"
               style="margin-left:auto"
             >
               <mat-icon>refresh</mat-icon>
@@ -71,7 +79,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
       <div class="side-panel">
         <mat-tab-group
           [(selectedIndex)]="activeTab"
-          mat-stretch-tabs="false"
+          mat-stretch-tabs="true"
           animationDuration="200ms"
           class="side-tabs"
         >
@@ -103,8 +111,9 @@ import { AppStatus, WsResult } from './models/notebook.models';
     </div>
 
     <!-- Status overlay (przetwarzanie) -->
-    <div class="processing-overlay" *ngIf="status === 'processing'">
+    <div class="processing-overlay" role="status" *ngIf="status === 'processing'">
       <div class="processing-inner">
+        <p *ngIf="preview">{{ preview }}</p>
         <div class="spinner-ring"></div>
         <span>{{ processingMsg }}</span>
       </div>
@@ -119,6 +128,8 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('costView') costRef!: CostViewComponent;
 
   entries: ConversationEntry[] = [];
+  connected = false;
+  preview = '';
   status: AppStatus = 'idle';
   processingMsg = 'Przetwarzam...';
   activeTab = 0; // 0 – notatki, 1 – kalendarz, 2 – koszty
@@ -139,9 +150,8 @@ export class AppComponent implements OnInit, OnDestroy {
     // Aktualizuj status połączenia w komponencie rekordera
     this.subs.add(
       this.ws.isConnected$.subscribe((c) => {
-        this.recorderRef?.setWsStatus(c);
+        this.connected = c;
         if (!c) {
-          this.snack.open('Reconnecting...', '', { duration: 2000 });
           // Odpowiedź na wysłane nagranie już nie przyjdzie – nie blokuj nasłuchiwania
           if (this.status === 'processing') this.finishProcessing();
         }
@@ -179,6 +189,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private handleWsMessage(msg: WsResult): void {
     if (msg.type === 'status') {
+      if (msg.transcription && this.status === 'processing') this.preview = msg.transcription;
       this.processingMsg = msg.message ?? 'Przetwarzam...';
       return;
     }
@@ -248,6 +259,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   setStatus(s: AppStatus, msg = 'Przetwarzam...'): void {
+    this.preview = '';
     this.status = s;
     this.processingMsg = msg;
     this.recorderRef?.setStatus(s);

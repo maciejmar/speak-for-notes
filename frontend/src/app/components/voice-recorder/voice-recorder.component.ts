@@ -19,11 +19,7 @@ import { VoiceService } from '../../services/voice.service';
   imports: [CommonModule, MatButtonModule, MatIconModule, MatTooltipModule],
   template: `
     <div class="recorder-wrap" [class.live]="isListening || isRecording">
-      <!-- Ikona tytułu -->
-      <div class="app-title">
-        <mat-icon class="title-icon">mic_none</mat-icon>
-        <span>Notatnik Głosowy</span>
-      </div>
+      <div class="app-title">{{ isRecording ? 'Nagrywanie' : isListening ? 'Mikrofon aktywny' : 'Dyktafon' }}</div>
 
       <!-- Centralny przycisk mikrofonu -->
       <div class="mic-container" [class.active]="isListening" [class.recording]="isRecording">
@@ -41,7 +37,9 @@ import { VoiceService } from '../../services/voice.service';
           [attr.aria-label]="isListening ? 'Wyłącz mikrofon' : 'Włącz mikrofon'"
           [matTooltip]="isListening ? 'Zatrzymaj nasłuchiwanie' : 'Aktywuj nasłuchiwanie'"
         >
-          <mat-icon *ngIf="!isListening && !isRecording">mic_off</mat-icon>
+          <svg *ngIf="!isListening && !isRecording" width="36" height="36" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <rect x="11" y="3" width="10" height="17" rx="5"/><path d="M7 14a9 9 0 0 0 18 0M16 23v6m-5 0h10"/>
+          </svg>
           <span *ngIf="isListening || isRecording" class="power" aria-hidden="true"></span>
         </button>
       </div>
@@ -76,11 +74,12 @@ import { VoiceService } from '../../services/voice.service';
         <mat-icon>stop</mat-icon> Zatrzymaj nagrywanie
       </button>
 
-      <!-- Wskaźnik połączenia WS -->
-      <div class="connection-indicator" [class.connected]="wsConnected">
-        <span class="dot"></span>
-        <span class="label">{{ wsConnected ? 'Połączono' : 'Łączę...' }}</span>
-      </div>
+      <label class="pause-choice" *ngIf="!isRecording">Koniec nagrania po ciszy
+        <select [value]="voice.silenceMs" (change)="voice.setQuickPause(pause.value === '1200')" #pause>
+          <option value="1200">1,2 s</option>
+          <option value="2000">2 s</option>
+        </select>
+      </label>
     </div>
   `,
   styleUrls: ['./voice-recorder.component.scss'],
@@ -91,14 +90,15 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
   isListening = false;
   isRecording = false;
   statusMessage = 'Naciśnij mikrofon, aby aktywować';
-  wsConnected = false;
+
   status: AppStatus = 'idle';
 
   private subs = new Subscription();
 
-  constructor(private voice: VoiceService) {}
+  constructor(readonly voice: VoiceService) {}
 
   ngOnInit(): void {
+
     this.subs.add(
       this.voice.isListening.subscribe((v) => (this.isListening = v))
     );
@@ -123,9 +123,6 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
     this.voice.stopRecording();
   }
 
-  setWsStatus(connected: boolean): void {
-    this.wsConnected = connected;
-  }
 
   setStatus(status: AppStatus): void {
     this.status = status;

@@ -24,12 +24,24 @@ interface SpeechWindow {
 
 // Parametry VAD (Voice Activity Detection)
 const VAD_SILENCE_THRESHOLD = 0.01;   // próg głośności poniżej którego = cisza
-const VAD_SILENCE_DURATION_MS = 2000; // 2s ciszy → zatrzymaj nagranie
+const DEFAULT_SILENCE_MS = 2000;
 const VAD_MAX_DURATION_MS = 30_000;   // max 30s nagrania
 const FOLLOWUP_WAIT_MS = 8_000;       // czas na rozpoczęcie odpowiedzi na pytanie agenta
 
 @Injectable({ providedIn: 'root' })
 export class VoiceService implements OnDestroy {
+  silenceMs = DEFAULT_SILENCE_MS;
+
+  constructor(private zone: NgZone) {
+    try {
+      if (localStorage.getItem('notebook.quickPause') === 'true') this.silenceMs = 1200;
+    } catch { /* Pamięć przeglądarki może być wyłączona. */ }
+  }
+
+  setQuickPause(enabled: boolean): void {
+    this.silenceMs = enabled ? 1200 : DEFAULT_SILENCE_MS;
+    try { localStorage.setItem('notebook.quickPause', String(enabled)); } catch { /* Tylko ta sesja. */ }
+  }
   private recognition: SpeechRecognition | null = null;
   private mediaRecorder: MediaRecorder | null = null;
   private audioChunks: Blob[] = [];
@@ -76,7 +88,7 @@ export class VoiceService implements OnDestroy {
   private readonly STRIP_WAKE_REGEX =
     /^(notatniku?,\s*)?(zapisz|powiedz)[,:]?\s*/i;
 
-  constructor(private zone: NgZone) {}
+
 
   get supported(): boolean {
     return 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
@@ -385,8 +397,7 @@ export class VoiceService implements OnDestroy {
         // Przy odpowiedzi na pytanie cisza liczy się dopiero, gdy użytkownik zaczął mówić
         if (isFollowup && !heardSpeech) return;
         if (silenceStart === null) silenceStart = Date.now();
-        else if (Date.now() - silenceStart > VAD_SILENCE_DURATION_MS) {
-          // 2 sekundy ciszy → zatrzymaj nagranie
+        else if (Date.now() - silenceStart >= (heardSpeech ? this.silenceMs : DEFAULT_SILENCE_MS)) {
           this._stopRecording(true);
         }
       } else {

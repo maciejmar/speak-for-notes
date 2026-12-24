@@ -133,10 +133,13 @@ async def websocket_endpoint(websocket: WebSocket):
                             if mode == "values":
                                 final_state = chunk
                                 continue
-                            for node in chunk:
+                            for node, update in chunk.items():
                                 status = _NEXT_STEP_STATUS.get(node)
                                 if status:
-                                    await _send_status(websocket, status)
+                                    preview = None
+                                    if node == "transcribe_audio" and isinstance(update, dict):
+                                        preview = update.get("transcription")
+                                    await _send_status(websocket, status, preview)
                 except TimeoutError:
                     logger.error("Graf przekroczył limit czasu 60s.")
                     await websocket.send_text(
@@ -220,8 +223,11 @@ def _changed_views(fs: dict) -> list[str]:
     return sorted(changed)
 
 
-async def _send_status(websocket: WebSocket, message: str) -> None:
-    await websocket.send_text(json.dumps({"type": "status", "message": message}))
+async def _send_status(websocket: WebSocket, message: str, transcription: str | None = None) -> None:
+    payload = {"type": "status", "message": message}
+    if transcription:
+        payload["transcription"] = transcription
+    await websocket.send_text(json.dumps(payload))
 
 
 # ── REST API ──────────────────────────────────────────────────────────────────

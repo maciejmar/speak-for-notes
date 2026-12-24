@@ -120,7 +120,11 @@
 
 .cal-filter {
   align-self: flex-start;
+  max-width: 100%;
+  flex-wrap: wrap;
   font-size: 0.8rem;
+  ::ng-deep .mat-button-toggle-label-content { padding-inline: 8px; font-size: 13px; }
+  .mat-button-toggle-checked { background: #223b38; color: var(--mint); }
 }
 
 .day-group {

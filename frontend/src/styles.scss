@@ -4,13 +4,13 @@
 }
 
 html,
-body {
+body.mat-app-background {
   height: 100%;
   /* Używaj 100svh zamiast 100vh na mobile (dynamic viewport, uwzględnia pasek przeglądarki) */
   height: 100svh;
   margin: 0;
   font-family: 'Inter', 'Roboto', sans-serif;
-  background: #0f0f1a;
+  background: #0c1115;
   color: #e8e8f0;
   -webkit-font-smoothing: antialiased;
   /* Zapobiegaj nadmiernemu scrollowaniu na iOS (rubber-band effect) */
@@ -19,6 +19,10 @@ body {
 
 /* ── PWA: Safe area (iPhone notch / Dynamic Island / home indicator) ── */
 :root {
+  color-scheme: dark;
+  --mint: #86ead2;
+  --panel: #151d22;
+  --line: #2b383e;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -37,18 +41,32 @@ body {
   width: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #1a1a2e;
+  background: var(--panel);
 }
 ::-webkit-scrollbar-thumb {
-  background: #3d3d6b;
+  background: #44545c;
   border-radius: 3px;
 }
 
 /* ── Material overrides ── */
 .mat-mdc-card {
-  background: #1a1a2e !important;
-  border: 1px solid #2d2d4e !important;
+  background: #1e292f !important;
+  border: 1px solid #304047 !important;
+  overflow-wrap: anywhere;
+  box-shadow: none !important;
 }
+
+.app-shell :is(.empty-state, .empty-cat, .section-label, .note-footer, .count-badge,
+  .section-header, .recent-meta, .note-enrichment, .agent-calls, .event-footer) { color: #adc0c6 !important; }
+.app-shell .bubble-content { min-width: 0; overflow-wrap: anywhere; }
+.app-shell .calendar-wrap, .app-shell .cost-wrap, .app-shell .notes-wrap {
+  max-width: 960px;
+  margin: auto;
+  padding: clamp(12px, 2vw, 30px);
+}
+.app-shell .cal-header, .app-shell .cost-header { padding-bottom: 16px; border-color: var(--line); }
+.app-shell .mat-mdc-card { border-radius: 14px !important; }
+.app-shell .mat-mdc-card-content { padding: 16px !important; }
 
 .mat-mdc-chip {
   cursor: pointer;

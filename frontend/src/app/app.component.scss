@@ -1,17 +1,43 @@
 /* ── Layout dwukolumnowy ── */
 .app-shell {
   display: grid;
-  grid-template-columns: 360px 1fr;
-  height: 100vh;
-  overflow: hidden;
-  background: #0f0f1a;
+  grid-template-columns: clamp(330px, 30vw, 410px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  max-width: 1540px;
+  margin: auto;
+  padding: var(--safe-top) max(20px, var(--safe-right)) max(20px, var(--safe-bottom)) max(20px, var(--safe-left));
+  gap: 0 20px;
+}
+
+.masthead {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 80px;
+  color: var(--mint);
+  h1 { font-size: clamp(17px, 2vw, 23px); letter-spacing: -.04em; color: white; margin: 0; }
+  h1 span { font-weight: 400; color: #b6c4c6; }
+}
+.connection {
+  margin-left: auto;
+  color: #ebbd79;
+  font-size: 12px;
+  &::before { content: ''; display: inline-block; margin-right: 7px; background: currentColor; width: 7px; height: 7px; border-radius: 50%; }
+  &.online { color: var(--mint); }
+}
+.main-panel, .side-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel);
 }
 
 .main-panel {
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #1e1e35;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .conversation-panel {
@@ -19,7 +45,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-top: 1px solid #1e1e35;
+  border-top: 1px solid var(--line);
+  min-height: 156px;
 }
 
 .panel-header {
@@ -29,11 +56,10 @@
   padding: 10px 16px;
   font-size: 0.85rem;
   font-weight: 600;
-  color: #7c7cff;
-  background: #12122a;
-  border-bottom: 1px solid #1e1e35;
+  color: #eff8f6;
+  border-bottom: 1px solid var(--line);
 
-  mat-icon { color: #7c7cff; }
+  mat-icon { color: var(--mint); }
 }
 
 app-conversation {
@@ -62,8 +88,22 @@ app-conversation {
   }
 
   ::ng-deep .mat-mdc-tab-labels {
-    background: #12122a;
-    border-bottom: 1px solid #1e1e35;
+    border-bottom: 1px solid var(--line);
+    padding: 8px;
+  }
+  ::ng-deep .mat-mdc-tab {
+    min-width: 0;
+    padding-inline: 8px;
+    border-radius: 14px;
+    --mdc-tab-indicator-active-indicator-height: 0;
+    --mat-tab-header-active-label-text-color: var(--mint);
+    --mat-tab-header-active-focus-label-text-color: var(--mint);
+    --mat-tab-header-active-hover-label-text-color: var(--mint);
+    --mat-tab-header-inactive-label-text-color: #b4c3c4;
+    &.mdc-tab--active {
+      background: #223b38;
+      .tab-label, mat-icon { color: var(--mint); }
+    }
   }
 }
 
@@ -76,12 +116,12 @@ app-conversation {
 .processing-overlay {
   position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: #090f13cc;
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  backdrop-filter: blur(4px);
+
 }
 
 .processing-inner {
@@ -89,15 +129,21 @@ app-conversation {
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  color: #c5c5f0;
+  color: var(--mint);
+  max-width: min(92vw, 600px);
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  p { color: white; line-height: 1.6; margin: 0; overflow-wrap: anywhere; max-height: 50dvh; overflow: auto; }
   font-size: 1rem;
 }
 
 .spinner-ring {
-  width: 48px;
-  height: 48px;
-  border: 3px solid rgba(124, 124, 255, 0.2);
-  border-top-color: #7c7cff;
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--line);
+  border-top-color: var(--mint);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -107,21 +153,19 @@ app-conversation {
 }
 
 /* ── Mobile responsive ── */
-@media (max-width: 768px) {
+@media (max-width: 820px), (max-height: 540px) {
   .app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-    height: 100svh;
+    display: block;
+    height: auto;
+    padding-inline: max(10px, var(--safe-left)) max(10px, var(--safe-right));
   }
-
-  .main-panel {
-    border-right: none;
-    border-bottom: 1px solid #1e1e35;
-    max-height: 55svh;
-  }
-
-  .side-panel {
-    overflow: hidden;
-    height: 45svh;
-  }
+  .masthead { min-height: 62px; gap: 8px; svg { width: 25px; } }
+  .conversation-panel { flex: auto; max-height: 48dvh; }
+  .side-panel { margin-top: 12px; }
+  .side-tabs { height: auto; }
+  .panel-header { padding-block: 0; }
+}
+@media (max-width: 480px) {
+  .side-tabs mat-icon { display: none; }
+  .tab-label { margin: 0; font-size: 13px; letter-spacing: 0; }
 }
