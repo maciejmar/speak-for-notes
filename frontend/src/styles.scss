@@ -134,16 +134,13 @@ body { scrollbar-color: var(--iris) var(--paper); }
 }
 
 /* ── Animations ── */
-/* Atlas: spoczynek, rozwarcie, mrugnięcie, zaokrąglone „u” i „o”, szerokie „e”. */
+/* Spoczynek, trzy delikatne uchylenia warg i mrugnięcie. */
 @keyframes portrait-speak {
   0%, 12%, 23%, 30%, 43%, 56%, 66%, 79%, 89%, 96% { background-position-x: 0; }
-  4%, 9%, 25%, 39%, 48%, 54%, 74%, 85%, 93% { background-position-x: 14.285714%; }
-  6%, 27%, 45%, 64%, 91% { background-position-x: 28.571429%; }
-  50%, 87% { background-position-x: 42.857143%; }
-  28%, 77% { background-position-x: 57.142857%; }
-  14%, 21%, 58%, 63%, 80% { background-position-x: 71.428571%; }
-  16%, 60%, 82% { background-position-x: 85.714286%; }
-  37%, 52%, 76% { background-position-x: 100%; }
+  4%, 9%, 14%, 21%, 25%, 39%, 48%, 54%, 58%, 63%, 74%, 80%, 85%, 93% { background-position-x: 25%; }
+  6%, 16%, 27%, 37%, 45%, 52%, 64%, 76%, 82%, 91% { background-position-x: 50%; }
+  19%, 50%, 60%, 87% { background-position-x: 75%; }
+  28%, 77% { background-position-x: 100%; }
 }
 
 @keyframes portrait-nod {
