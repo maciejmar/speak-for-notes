@@ -1,0 +1,39 @@
+<header>
+  <h2>Użytkownicy</h2>
+  <button type="button" (click)="load()" [disabled]="loading || !!editing">Odśwież listę</button>
+</header>
+@if (loading) {
+  <p role="status">Pobieram listę…</p>
+} @else if (loadError) {
+  <p role="alert">Nie udało się pobrać listy użytkowników.</p>
+} @else {
+  @for (user of users; track user.id) {
+    @let b = user.billing;
+    @let c = user.costs;
+    <article>
+      <h3>{{ user.email }}</h3>
+      @if (user.is_admin) { <small>Administrator</small> }
+      <p>OpenAI · szacunkowy koszt czatu: <strong>{{ usd.format(c.total_cost_usd) }} USD</strong><br>
+        Wywołania: {{ c.total_calls }} · Tokeny wejściowe: {{ c.total_input_tokens }} · Wyjściowe: {{ c.total_output_tokens }}</p>
+      <h4>Abonament</h4>
+      @if (editing === user) {
+        <form (ngSubmit)="save()" ngNativeValidate>
+          <fieldset [disabled]="saving">
+            <label>Cena (PLN)<input name="price" inputmode="decimal" required [(ngModel)]="draft.price"></label>
+            <label>Wpłacono (PLN)<input name="paid" inputmode="decimal" required [(ngModel)]="draft.paid"></label>
+            <label>Początek okresu<input name="start" type="date" required [(ngModel)]="draft.start"></label>
+            <label>Koniec okresu<input name="end" type="date" required [(ngModel)]="draft.end"></label>
+          </fieldset>
+          @if (error) { <p role="alert">{{ error }}</p> }
+          <button type="submit" [disabled]="saving">{{ saving ? 'Zapisuję…' : 'Zapisz' }}</button>
+          <button type="button" [disabled]="saving" (click)="editing = undefined">Anuluj</button>
+        </form>
+      } @else {
+        <p>{{ b.period_start && b.period_end ? b.period_start + ' – ' + b.period_end : 'Okres nieustalony' }}<br>
+          Cena: {{ pln(b.price_grosz) }} zł · Wpłacono: {{ pln(b.paid_grosz) }} zł<br>
+          <strong>{{ b.balance_grosz < 0 ? 'Nadpłata' : 'Do zapłaty' }}: {{ pln(b.balance_grosz) }} zł</strong></p>
+        <button type="button" [disabled]="!!editing" (click)="edit(user)">Edytuj abonament</button>
+      }
+    </article>
+  } @empty { <p>Brak użytkowników.</p> }
+}

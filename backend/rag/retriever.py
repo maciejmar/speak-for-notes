@@ -3,12 +3,15 @@
 import asyncio
 import logging
 import time
+from dataclasses import dataclass, field
+from functools import lru_cache
 
 from langchain_core.documents import Document
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import FieldCondition, Filter, MatchValue
 
 from backend.config import settings
+from backend.rag.collection import collection_name
 from backend.rag.embeddings import embed_text
 from backend.rag.ranking import rank_notes, tokens
 
@@ -17,7 +20,6 @@ logger = logging.getLogger(__name__)
 # Gdy Qdrant nie działa, nie próbujemy łączyć się przy każdym zapytaniu –
 # nieudane połączenie kosztowało ~10 s na każdą odpowiedź.
 _QDRANT_DOWN_TTL_S = 30.0
-_qdrant_down_until: float = 0.0
 _client: AsyncQdrantClient | None = None
 
 
@@ -31,8 +33,8 @@ def _get_client() -> AsyncQdrantClient:
 async def check_index() -> dict[str, str]:
     from backend.mcp.tools.notes_tool import _load_notes
 
+    name = collection_name()
     client = _get_client()
-    name = settings.qdrant_collection
     async with asyncio.timeout(5):
         if not await client.collection_exists(name):
             return {'qdrant': 'missing', 'coverage': 'unknown'}
@@ -53,31 +55,47 @@ async def check_index() -> dict[str, str]:
         return {'qdrant': 'ok', 'coverage': 'incomplete' if pending else 'complete'}
 
 
-_health_lock = asyncio.Lock()
-_health_cache: dict[str, str] = {}
-_expires = 0.0
+@dataclass
+class _IndexState:
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    health: dict[str, str] = field(default_factory=dict)
+    expires: float = 0.0
+    down_until: float = 0.0
+
+
+@lru_cache(maxsize=512)
+def _index_state(name: str) -> _IndexState:
+    return _IndexState()
 
 
 async def search_health() -> dict[str, str]:
-    global _expires, _health_cache
-    async with _health_lock:
-        if not _health_cache or time.monotonic() >= _expires:
+    state = _index_state(collection_name())
+    async with state.lock:
+        if not state.health or time.monotonic() >= state.expires:
             try:
-                _health_cache = await check_index()
+                state.health = await check_index()
             except Exception as exc:
                 logger.warning('Kontrola indeksu: %s', type(exc).__name__)
-                _health_cache = {'qdrant': 'unverified', 'coverage': 'unknown'}
-            _expires = time.monotonic() + 60
-        return _health_cache.copy()
+                state.health = {'qdrant': 'unverified', 'coverage': 'unknown'}
+            state.expires = time.monotonic() + 60
+        return state.health.copy()
 
 
 async def _semantic_scores(query: str, k: int, category: str, report: dict) -> dict[str, float]:
-    global _qdrant_down_until
-    if time.monotonic() < _qdrant_down_until:
+    name = collection_name()
+    state = _index_state(name)
+    if time.monotonic() < state.down_until:
         report['semantic'] = 'cooldown'
         return {}
-    stage = 'embedding'
+    stage = 'qdrant'
     try:
+        client = _get_client()
+        async with asyncio.timeout(1):
+            exists = await client.collection_exists(name)
+            if not exists or (await client.get_collection(name)).points_count == 0:
+                report.update(semantic='skipped', candidates=False)
+                return {}
+        stage = 'embedding'
         query_filter = None
         if category:
             query_filter = Filter(must=[FieldCondition(key="category", match=MatchValue(value=category))])
@@ -86,8 +104,8 @@ async def _semantic_scores(query: str, k: int, category: str, report: dict) -> d
             vector = await embed_text(query)
         stage = 'qdrant'
         async with asyncio.timeout(1.5):
-            result = await _get_client().query_points(
-                collection_name=settings.qdrant_collection,
+            result = await client.query_points(
+                collection_name=name,
                 query=vector,
                 limit=max(12, 3 * k),
                 query_filter=query_filter,
@@ -103,7 +121,7 @@ async def _semantic_scores(query: str, k: int, category: str, report: dict) -> d
     except Exception as exc:
         report['semantic'] = stage + ('_timeout' if isinstance(exc, TimeoutError) else '_error')
         if stage == 'qdrant':
-            _qdrant_down_until = time.monotonic() + _QDRANT_DOWN_TTL_S
+            state.down_until = time.monotonic() + _QDRANT_DOWN_TTL_S
         logger.warning("Wyszukiwanie lokalne bez wektorów (%s)", type(exc).__name__)
         return {}
 
@@ -118,9 +136,13 @@ async def retrieve_relevant_notes(
         return []
     if report is None:
         report = {}
+    notes = await asyncio.to_thread(_load_notes)
+    if not any(notes.values()):
+        report.update(semantic='skipped', candidates=False)
+        return []
     scores = await _semantic_scores(query, k, category_filter, report) if semantic else {}
     # Indeks bywa niepełny po awarii lub nieaktualny po usunięciu notatki.
-    matches = await asyncio.to_thread(lambda: rank_notes(_load_notes(), query, scores, category_filter, k))
+    matches = await asyncio.to_thread(rank_notes, notes, query, scores, category_filter, k)
     return [Document(page_content=n.get("content", ""), metadata=n) for n in matches]
 
 
@@ -169,7 +191,7 @@ async def get_rag_context(query: str, k: int = 4) -> str:
 
 def notes_overview(max_per_category: int = 10) -> str:
     """
-    Zwięzły spis notatek wg kategorii (najnowsze najpierw) z data/notes.json.
+    Zwięzły spis notatek wg kategorii (najnowsze najpierw) z notes.json użytkownika.
 
     Uzupełnia RAG: wyszukiwanie semantyczne zwraca tylko k najbardziej
     podobnych notatek, a pytania typu „przeczytaj moje zadania” wymagają

@@ -4,14 +4,13 @@ import json
 import sys
 import uuid
 from datetime import datetime
-from pathlib import Path
-from typing import Optional
 
 from openai import AsyncOpenAI
 from qdrant_client import AsyncQdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from backend.config import settings
+from backend.rag.collection import collection_name
 
 CATEGORIES = ["address", "thought", "task", "event", "general"]
 
@@ -31,7 +30,7 @@ def _load_notes() -> dict:
 
 
 def _persist_notes(notes: dict) -> None:
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    settings.user_dir.mkdir(parents=True, exist_ok=True)
     settings.notes_file.write_text(
         json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -42,11 +41,10 @@ def _qdrant() -> AsyncQdrantClient:
 
 
 async def _ensure_collection(client: AsyncQdrantClient) -> None:
-    collections = await client.get_collections()
-    names = [c.name for c in collections.collections]
-    if settings.qdrant_collection not in names:
+    name = collection_name()
+    if not await client.collection_exists(name):
         await client.create_collection(
-            collection_name=settings.qdrant_collection,
+            collection_name=name,
             vectors_config=VectorParams(
                 size=settings.embedding_size, distance=Distance.COSINE
             ),
@@ -104,7 +102,7 @@ async def save_note(
         client = _qdrant()
         await _ensure_collection(client)
         await client.upsert(
-            collection_name=settings.qdrant_collection,
+            collection_name=collection_name(),
             points=[
                 PointStruct(
                     id=str(uuid.uuid4()),
@@ -201,8 +199,8 @@ def _note_filter(note_id: str):
 
 
 def _archive(note: dict) -> None:
-    """Usunięte notatki trafiają do kosza (data/trash.json) – można je odtworzyć."""
-    trash_file = settings.data_dir / "trash.json"
+    """Usunięte notatki trafiają do kosza (trash.json użytkownika) – można je odtworzyć."""
+    trash_file = settings.user_dir / "trash.json"
     trash = json.loads(trash_file.read_text(encoding="utf-8")) if trash_file.exists() else []
     trash.append({**note, "deleted_at": datetime.now().isoformat()})
     trash_file.write_text(json.dumps(trash, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -210,7 +208,7 @@ def _archive(note: dict) -> None:
 
 async def delete_note(note_id: str) -> str:
     """
-    Usuń notatkę (z JSON i z indeksu Qdrant). Kopia trafia do data/trash.json.
+    Usuń notatkę (z JSON i z indeksu Qdrant). Kopia trafia do trash.json użytkownika.
 
     Args:
         note_id: ID notatki (8 znaków, np. „c8192070”).
@@ -232,7 +230,7 @@ async def delete_note(note_id: str) -> str:
 
         client = _qdrant()
         await client.delete(
-            collection_name=settings.qdrant_collection,
+            collection_name=collection_name(),
             points_selector=FilterSelector(filter=_note_filter(note_id)),
         )
         await client.close()
@@ -271,7 +269,7 @@ async def move_note(note_id: str, category: str) -> str:
     try:
         client = _qdrant()
         await client.set_payload(
-            collection_name=settings.qdrant_collection,
+            collection_name=collection_name(),
             payload={"category": category},
             points=_note_filter(note_id),
         )
@@ -310,11 +308,11 @@ async def update_note(note_id: str, content: str) -> str:
         client = _qdrant()
         await _ensure_collection(client)
         await client.delete(
-            collection_name=settings.qdrant_collection,
+            collection_name=collection_name(),
             points_selector=FilterSelector(filter=_note_filter(note_id)),
         )
         await client.upsert(
-            collection_name=settings.qdrant_collection,
+            collection_name=collection_name(),
             points=[
                 PointStruct(
                     id=str(uuid.uuid4()),

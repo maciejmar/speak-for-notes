@@ -1,0 +1,20 @@
+.gate { display: grid; place-items: center; min-height: 100svh; padding: max(16px, var(--safe-top)) 12px max(16px, var(--safe-bottom)); grid-template-columns: minmax(0, 1fr); }
+section { width: min(100%, 430px); padding: clamp(14px, 5vw, 32px); background: var(--panel); border-radius: 26px; box-shadow: var(--depth); }
+header { font-size: 28px; font-weight: 700; display: flex; align-items: center; gap: 12px; margin: 8px 0 24px; }
+header span { display: flex; gap: 3px; align-items: center; }
+i { width: 4px; height: 14px; border-radius: 4px; background: var(--royal); }
+i:nth-child(even) { height: 24px; }
+i:nth-child(3) { height: 36px; background: var(--citrus); }
+.choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 4px; background: var(--paper); border-radius: 16px; }
+button { border: none; font: 600 15px var(--font); cursor: pointer; border-radius: 13px; padding: 0 3px; color: inherit; background: transparent; min-height: 44px; overflow-wrap: anywhere; }
+button[aria-pressed=true], .primary { color: white; background: linear-gradient(120deg, var(--royal), #4946b1); box-shadow: var(--lift); }
+button:disabled { opacity: .63; cursor: default; }
+form { margin-top: 24px; display: grid; gap: 18px; grid-template-columns: minmax(0,1fr); }
+label { font-weight: 600; }
+input { display: block; width: 100%; margin-top: 6px; min-height: 48px; padding: 10px 12px; font: 400 17px var(--font); border: 1px solid var(--iris); border-radius: 12px; background: var(--paper); color: inherit; }
+.primary { font-size: 18px; min-height: 50px; }
+p { margin: 0; line-height: 1.4; }
+[role=alert] { color: #96263b; background: #ffe4e9; padding: 10px; border-radius: 10px; }
+.account { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; width: min(94%, 1190px); margin: auto; gap: 10px; padding-top: var(--safe-top); font-size: 14px; overflow-wrap: anywhere; }
+.account button { padding: 0 14px; background: var(--panel); box-shadow: var(--lift); }
+@media (max-width: 360px) { .choices button { font-size: 13px; } }

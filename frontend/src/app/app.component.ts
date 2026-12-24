@@ -1,6 +1,7 @@
 import {
   Component,
   ElementRef,
+  input,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -20,6 +21,7 @@ import {
 import { NotesListComponent } from './components/notes-list/notes-list.component';
 import { CalendarViewComponent } from './components/calendar-view/calendar-view.component';
 import { CostViewComponent } from './components/cost-view/cost-view.component';
+import { AdminComponent } from './components/admin/admin.component';
 import { PwaBannerComponent } from './components/pwa-banner/pwa-banner.component';
 import { AudioPlayerService } from './services/audio-player.service';
 import { NavView, VoiceService } from './services/voice.service';
@@ -27,7 +29,7 @@ import { WebSocketService } from './services/websocket.service';
 import { AppStatus, WsResult } from './models/notebook.models';
 
 @Component({
-  selector: 'app-root',
+  selector: 'app-notebook',
   standalone: true,
   imports: [
     CommonModule,
@@ -40,6 +42,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
     NotesListComponent,
     CalendarViewComponent,
     CostViewComponent,
+    AdminComponent,
     PwaBannerComponent,
   ],
   template: `
@@ -122,6 +125,15 @@ import { AppStatus, WsResult } from './models/notebook.models';
             </ng-template>
             <app-cost-view #costView></app-cost-view>
           </mat-tab>
+          @if (isAdmin()) {
+            <mat-tab>
+              <ng-template mat-tab-label>
+                <mat-icon>manage_accounts</mat-icon>
+                <span class="tab-label">Admin</span>
+              </ng-template>
+              <ng-template matTabContent><app-admin /></ng-template>
+            </mat-tab>
+          }
         </mat-tab-group>
         </div>
       </div>
@@ -130,6 +142,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
   styleUrls: ['./app.component.scss'],
 })
 export class AppComponent implements OnInit, OnDestroy {
+  readonly isAdmin = input(false);
   @ViewChild('viewPanel') viewPanel!: ElementRef<HTMLElement>;
   private scrollFrame = 0;
   @ViewChild('recorder') recorderRef!: VoiceRecorderComponent;

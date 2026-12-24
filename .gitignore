@@ -40,6 +40,9 @@ frontend/coverage/
 frontend/.env
 
 # --- Inne ---
+/data/*
+!/data/.gitkeep
+__pycache__/
 .terraform/
 docker-compose.override.yml
 

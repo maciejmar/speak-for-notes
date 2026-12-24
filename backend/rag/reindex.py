@@ -1,25 +1,30 @@
 """
-Ponowne indeksowanie notatek z data/notes.json w Qdrant.
+Ponowne indeksowanie notatek z notes.json użytkownika w Qdrant.
 
 Przydatne, gdy notatki trafiły do JSON, ale nie do bazy wektorowej
 (np. Qdrant był niedostępny w chwili zapisu). Bezpieczne do wielokrotnego
 uruchamiania: przed dodaniem usuwa istniejące wektory danej notatki.
 
 Uruchomienie (w kontenerze backendu):
-    python -m backend.rag.reindex
+    python -m backend.rag.reindex USER_ID
 """
 
+import argparse
 import asyncio
 import uuid
 
 from qdrant_client.models import FieldCondition, Filter, FilterSelector, MatchValue, PointStruct
 
-from backend.config import settings
+from backend.rag.collection import collection_name
+from backend.tenant import scope
 from backend.mcp.tools.notes_tool import _embed, _ensure_collection, _load_notes, _qdrant
 
 
 async def reindex_notes() -> int:
+    name = collection_name()
     notes = _load_notes()
+    if not any(notes.values()):
+        return 0
     client = _qdrant()
     try:
         await _ensure_collection(client)
@@ -32,13 +37,13 @@ async def reindex_notes() -> int:
                 embedding = await _embed(text)
 
                 await client.delete(
-                    collection_name=settings.qdrant_collection,
+                    collection_name=name,
                     points_selector=FilterSelector(
                         filter=Filter(must=[FieldCondition(key="note_id", match=MatchValue(value=note["id"]))])
                     ),
                 )
                 await client.upsert(
-                    collection_name=settings.qdrant_collection,
+                    collection_name=name,
                     points=[
                         PointStruct(
                             id=str(uuid.uuid4()),
@@ -61,5 +66,8 @@ async def reindex_notes() -> int:
 
 
 if __name__ == "__main__":
-    n = asyncio.run(reindex_notes())
-    print(f"Zaindeksowano {n} notatek w kolekcji '{settings.qdrant_collection}'.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("user_id")
+    with scope(parser.parse_args().user_id):
+        n = asyncio.run(reindex_notes())
+        print(f"Zaindeksowano {n} notatek w kolekcji '{collection_name()}'.")

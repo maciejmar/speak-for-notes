@@ -44,16 +44,21 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
 
     @property
+    def user_dir(self) -> Path:
+        from backend.tenant import user_id
+        return self.data_dir / 'users' / user_id()
+
+    @property
     def notes_file(self) -> Path:
-        return self.data_dir / "notes.json"
+        return self.user_dir / "notes.json"
 
     @property
     def calendar_file(self) -> Path:
-        return self.data_dir / "calendar.json"
+        return self.user_dir / "calendar.json"
 
     @property
     def costs_file(self) -> Path:
-        return self.data_dir / "costs.json"
+        return self.user_dir / "costs.json"
 
 
 settings = Settings()

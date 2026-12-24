@@ -1,8 +1,8 @@
 """
 MCP Server – Notatnik Głosowy.
 
-Uruchamiaj jako subprocess przez LangGraph (stdio transport):
-    python -m backend.mcp.server
+Osobny proces stdio tylko dla operatora serwera:
+    python -m backend.mcp.server --user-id ID_KONTA
 """
 
 import sys
@@ -55,4 +55,10 @@ mcp.tool()(web_search)
 # ── Uruchomienie ─────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    mcp.run()
+    import argparse
+    from backend.tenant import scope
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--user-id', required=True)
+    with scope(parser.parse_args().user_id):
+        mcp.run()

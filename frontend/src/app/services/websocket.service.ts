@@ -34,8 +34,13 @@ export class WebSocketService implements OnDestroy {
       }
     };
 
-    this.socket.onclose = () => {
+    this.socket.onclose = (event) => {
+      if (event.target !== this.socket) return;
       this.connected$.next(false);
+      if (event.code === 4401) {
+        window.location.reload();
+        return;
+      }
       this.scheduleReconnect();
     };
 
@@ -46,6 +51,7 @@ export class WebSocketService implements OnDestroy {
 
   disconnect(): void {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.connected$.next(false);
     this.socket?.close();
     this.socket = null;
   }

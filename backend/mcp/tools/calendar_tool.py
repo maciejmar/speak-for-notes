@@ -14,10 +14,12 @@ def _load_events() -> list:
 
 
 def _persist_events(events: list) -> None:
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
-    settings.calendar_file.write_text(
+    settings.user_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    staging = settings.calendar_file.with_suffix('.tmp')
+    staging.write_text(
         json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    staging.replace(settings.calendar_file)
 
 
 def add_calendar_event(

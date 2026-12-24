@@ -18,16 +18,15 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import perf_counter
+from weakref import WeakValueDictionary
 
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend import accounts, tenant
 from backend.agents.ollama_utils import get_cost_summary
-from backend.agents.tools_registry import close_mcp_client, init_mcp_tools
 from backend.agents.transcription import close_transcriber
-from backend.config import settings
 from backend.graph.notebook_graph import notebook_graph
 from backend.graph.state import NotebookState
 from backend.mcp.tools.calendar_tool import get_calendar_events
@@ -37,22 +36,13 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-# ── Lifespan – inicjalizacja MCP ─────────────────────────────────────────────
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Inicjalizuję klienta MCP...")
-    try:
-        await init_mcp_tools()
-        logger.info("MCP gotowy.")
-    except Exception as e:
-        logger.warning(f"MCP niedostępny: {e} – kontynuuję bez narzędzi MCP.")
+    accounts.initialize()
     try:
         yield
     finally:
         await close_transcriber()
-        await close_mcp_client()
-    logger.info("MCP zamknięty.")
 
 
 # ── Aplikacja ─────────────────────────────────────────────────────────────────
@@ -64,20 +54,43 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.include_router(accounts.router)
+
+
+@app.middleware('http')
+async def private_responses(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+async def notebook_owner(user: dict = Depends(accounts.current_user)):
+    with tenant.scope(user['id']):
+        yield
+
+
+notebook = APIRouter(dependencies=[Depends(notebook_owner)])
+_writers: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 # ── WebSocket ─────────────────────────────────────────────────────────────────
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    try:
+        user = accounts.socket_user(websocket)
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+    with tenant.scope(user['id']):
+        await _conversation(websocket)
+
+
+async def _conversation(websocket: WebSocket):
     await websocket.accept()
+    uid = tenant.user_id()
+    writer = _writers.setdefault(uid, asyncio.Lock())
     conversation_messages: list = []
     # Niedokończona akcja (agent dopytał) – czeka na odpowiedź „followup”
     pending_action: dict | None = None
@@ -85,6 +98,12 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             raw = await websocket.receive_text()
+            try:
+                if accounts.socket_user(websocket)['id'] != uid:
+                    raise HTTPException(401)
+            except HTTPException:
+                await websocket.close(code=4401)
+                return
             payload = json.loads(raw)
 
             msg_type = payload.get("type")
@@ -92,9 +111,15 @@ async def websocket_endpoint(websocket: WebSocket):
             # ── Przetwarzanie audio ──────────────────────────────────────────
             # „text” – krótkie polecenie rozpoznane już w przeglądarce (Web Speech API)
             if msg_type in ("audio", "text"):
+                if not tenant.allow_request('voice', 30):
+                    await websocket.send_json({'type': 'error', 'message': 'Limit poleceń. Spróbuj za minutę.'})
+                    continue
                 wake_word = payload.get("wake_word", "save")
                 audio_b64 = payload.get("data", "")
                 text = (payload.get("text") or "").strip()
+                if len(text) > 8000 or len(audio_b64) > 8_000_000:
+                    await websocket.send_json({'type': 'error', 'message': 'Za długa wiadomość.'})
+                    continue
 
                 if msg_type == "audio" and not audio_b64:
                     await websocket.send_text(
@@ -132,7 +157,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     final_state: dict = {}
                     timings = {}
                     previous = perf_counter()
-                    async with asyncio.timeout(60.0):
+                    async with asyncio.timeout(60.0), writer:
                         # Strumieniuj graf, żeby użytkownik widział, na jakim
                         # etapie jest przetwarzanie (a nie tylko „Transkrybuję...”).
                         async for mode, chunk in notebook_graph.astream(
@@ -162,7 +187,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 except Exception as e:
                     logger.error(f"Błąd grafu: {e}", exc_info=True)
                     await websocket.send_text(
-                        json.dumps({"type": "error", "message": str(e)})
+                        json.dumps({"type": "error", "message": "Nie udało się przetworzyć polecenia."})
                     )
                     continue
 
@@ -175,6 +200,9 @@ async def websocket_endpoint(websocket: WebSocket):
 
                 # Odpowiedź
                 tts_audio = fs.get("tts_audio")
+                if fs.get('error'):
+                    await websocket.send_json({'type': 'error', 'message': 'Nie udało się dokończyć polecenia.'})
+                    continue
                 result = {
                     "type": "result",
                     "timings": timings,
@@ -247,7 +275,7 @@ async def _send_status(websocket: WebSocket, message: str, transcription: str | 
 
 # ── REST API ──────────────────────────────────────────────────────────────────
 
-@app.get("/api/notes")
+@notebook.get("/api/notes")
 async def api_get_notes(
     category: str = Query("", description="Filtruj według kategorii"),
     limit: int = Query(20, ge=1, le=100),
@@ -257,7 +285,7 @@ async def api_get_notes(
     return json.loads(raw)
 
 
-@app.get("/api/notes/search")
+@notebook.get("/api/notes/search")
 async def api_search_notes(
     q: str = Query(..., min_length=1, max_length=500, description="Słowa kluczowe lub opis"),
     category: str = Query("", description="Filtruj według kategorii"),
@@ -266,12 +294,14 @@ async def api_search_notes(
 ):
     """Wyszukiwanie tekstowe i semantyczne w aktualnych notatkach."""
     report = {"semantic": "skipped"}
+    if semantic and not tenant.allow_request('semantic', 60):
+        raise HTTPException(429, 'Limit wyszukiwań. Spróbuj za minutę.')
     result = await search_notes_semantic(query=q, limit=limit, category=category,
                                          semantic=semantic, report=report)
     return {"query": q, "results": result, "search": report}
 
 
-@app.get("/api/calendar")
+@notebook.get("/api/calendar")
 async def api_get_calendar(
     date_from: str = Query("", description="Data od YYYY-MM-DD"),
     date_to: str = Query("", description="Data do YYYY-MM-DD"),
@@ -281,14 +311,14 @@ async def api_get_calendar(
     return json.loads(raw)
 
 
-@app.get("/api/categories")
+@notebook.get("/api/categories")
 async def api_get_categories():
     """Statystyki kategorii notatek."""
     raw = list_categories()
     return json.loads(raw)
 
 
-@app.get("/api/costs")
+@notebook.get("/api/costs")
 async def api_get_costs():
     """Koszty wywołań fallbackowego LLM (API), gdy lokalna Ollama zawiedzie."""
     return get_cost_summary()
@@ -296,12 +326,19 @@ async def api_get_costs():
 
 @app.get("/health")
 async def health():
+    return {'status': 'ok'}
+
+
+@notebook.get('/api/search-health')
+async def index_health():
     from backend.rag.retriever import search_health
 
     index = await search_health()
     healthy = index['qdrant'] == 'ok' and index['coverage'] in ('complete', 'empty')
     return {'status': 'ok' if healthy else 'degraded', **index}
 
+
+app.include_router(notebook)
 
 # ── Serwowanie Angular PWA (production build) ────────────────────────────────
 # Montowane na końcu żeby nie nadpisywać /api/* endpointów.

@@ -27,25 +27,10 @@
       }
     }
   ],
-  "dataGroups": [
-    {
-      "name": "notes-api",
-      "urls": [
-        "/api/notes",
-        "/api/notes/**",
-        "/api/categories",
-        "/api/calendar"
-      ],
-      "cacheConfig": {
-        "maxSize": 50,
-        "maxAge": "1h",
-        "timeout": "8s",
-        "strategy": "freshness"
-      }
-    }
-  ],
+  "dataGroups": [],
   "navigationUrls": [
     "/**",
+    "!/api/**",
     "!/**/*.*",
     "!/**/*__*",
     "!/**/*__*/**"

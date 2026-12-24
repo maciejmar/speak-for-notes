@@ -4,7 +4,7 @@
   ustala settings.llm_primary ("openai" lub "ollama").
 - Rozwiązywanie nazwy modelu Ollama – jeśli skonfigurowany model nie jest
   zainstalowany, używany jest dostępny zamiennik.
-- Śledzenie kosztów wywołań OpenAI (data/costs.json).
+- Śledzenie kosztów wywołań OpenAI w obrębie konta.
 """
 
 import asyncio
@@ -179,7 +179,7 @@ def _record_cost(agent_name: str, usage: dict | None) -> None:
     output_tokens = usage.get("output_tokens", 0)
     cost = (input_tokens / 1_000_000) * price["input"] + (output_tokens / 1_000_000) * price["output"]
 
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    settings.user_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     entries = []
     if settings.costs_file.exists():
         entries = json.loads(settings.costs_file.read_text(encoding="utf-8"))
@@ -192,7 +192,9 @@ def _record_cost(agent_name: str, usage: dict | None) -> None:
         "output_tokens": output_tokens,
         "cost_usd": round(cost, 6),
     })
-    settings.costs_file.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
+    staging = settings.costs_file.with_suffix('.tmp')
+    staging.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
+    staging.replace(settings.costs_file)
 
     logger.info("Koszt OpenAI (%s, %s): $%.6f", agent_name, model, cost)
 

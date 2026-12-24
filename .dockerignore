@@ -12,3 +12,4 @@ frontend/.angular
 .venv
 *.egg-info
 .github
+data/

@@ -1,0 +1,34 @@
+@if (checking) {
+  <div class="gate" role="status">Sprawdzam sesję…</div>
+} @else if (user) {
+  <div class="account">
+    <span>{{ user.email }}</span>
+    @if (user.is_admin) { <b>Administrator</b> }
+    <button type="button" [disabled]="busy" (click)="logout()">Wyloguj</button>
+    @if (error) { <span role="alert">{{ error }}</span> }
+  </div>
+  <app-notebook [isAdmin]="user.is_admin" />
+} @else {
+  <main class="gate">
+    <section>
+      <header><span aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Notatnik głosowy</header>
+      <div class="choices">
+        <button type="button" [disabled]="busy" [attr.aria-pressed]="mode === 'login'" (click)="switchMode('login')">Logowanie</button>
+        <button type="button" [disabled]="busy" [attr.aria-pressed]="mode === 'register'" (click)="switchMode('register')">Rejestracja</button>
+        <button type="button" [disabled]="busy" [attr.aria-pressed]="mode === 'activate'" (click)="switchMode('activate')">Aktywacja</button>
+      </div>
+      <form (ngSubmit)="submit()" #form="ngForm">
+        @if (mode === 'activate') { <p>Tylko dla administratora. Wpisz zarezerwowany adres oraz jednorazowy kod z serwera.</p> }
+        <label>E-mail<input type="email" autocomplete="username" name="email" [(ngModel)]="email" required maxlength="254" /></label>
+        <label>{{ mode === 'login' ? 'Hasło' : 'Ustaw hasło (minimum 10 znaków)' }}
+          <input type="password" name="password" [autocomplete]="mode === 'login' ? 'current-password' : 'new-password'" [(ngModel)]="password" required minlength="10" maxlength="256" />
+        </label>
+        @if (mode === 'activate') {
+          <label>Kod aktywacyjny<input type="text" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" [(ngModel)]="code" required maxlength="128" /></label>
+        }
+        @if (error) { <p role="alert">{{ error }}</p> }
+        <button class="primary" type="submit" [disabled]="busy || !form.valid">{{ busy ? 'Chwileczkę…' : labels[mode] }}</button>
+      </form>
+    </section>
+  </main>
+}

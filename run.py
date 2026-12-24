@@ -7,7 +7,7 @@ Uruchomienie:
 Uruchamia:
   1. Sprawdza wymagania (Qdrant, klucze API)
   2. Tworzy katalogi danych
-  3. Inicjalizuje kolekcję Qdrant
+  3. Sprawdza połączenie z Qdrant (kolekcje powstają przy pierwszym zapisie)
   4. Startuje serwer FastAPI (uvicorn)
   5. Wyświetla URL z kodem QR dla urządzeń mobilnych
 """
@@ -21,7 +21,6 @@ from pathlib import Path
 import uvicorn
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams
 
 load_dotenv()
 
@@ -50,21 +49,10 @@ def init_qdrant() -> bool:
         client = QdrantClient(
             host=settings.qdrant_host, port=settings.qdrant_port, timeout=3
         )
-        collections = client.get_collections().collections
-        names = [c.name for c in collections]
-
-        if settings.qdrant_collection not in names:
-            client.create_collection(
-                collection_name=settings.qdrant_collection,
-                vectors_config=VectorParams(
-                    size=settings.embedding_size, distance=Distance.COSINE
-                ),
-            )
-            print(f"✅ Kolekcja Qdrant '{settings.qdrant_collection}' utworzona.")
-        else:
-            print(f"✅ Kolekcja Qdrant '{settings.qdrant_collection}' gotowa.")
-
-        client.close()
+        try:
+            client.get_collections()
+        finally:
+            client.close()
         return True
 
     except Exception as e:
@@ -145,6 +133,7 @@ def main() -> None:
         host=settings.host,
         port=settings.port,
         reload=False,
+        access_log=False,  # zapytania wyszukiwania mogą zawierać prywatne dane
         log_level="info",
     )
 

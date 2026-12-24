@@ -176,7 +176,7 @@ async def generate_response(state: NotebookState) -> dict:
         return _turn(state, state.response_text)
 
     if state.error:
-        return _turn(state, f"Przepraszam, wystąpił błąd: {state.error}. Spróbuj ponownie.")
+        return _turn(state, "Nie udało się dokończyć polecenia. Spróbuj ponownie.")
 
     if not state.transcription:
         return _turn(state, "Nie usłyszałem, powtórz proszę.")
@@ -229,8 +229,8 @@ async def generate_response(state: NotebookState) -> dict:
             return await _handle_actions(state, reply, extra)
         return _turn(state, answer, **extra)
 
-    except Exception as e:
-        return _turn(state, f"Przepraszam, nie mogę teraz odpowiedzieć. ({e})")
+    except Exception:
+        return _turn(state, "Przepraszam, nie mogę teraz odpowiedzieć.")
 
 
 async def _handle_actions(state: NotebookState, reply: ReplyResult, extra: dict) -> dict:
@@ -285,5 +285,6 @@ async def text_to_speech(state: NotebookState) -> dict:
         buffer.seek(0)
         return {"tts_audio": buffer.read()}
 
-    except Exception as e:
-        return {"error": f"Błąd TTS: {e}"}
+    except Exception:
+        # Brak audio nie unieważnia zapisu ani odpowiedzi tekstowej.
+        return {}
