@@ -50,6 +50,11 @@ import { AppStatus, WsResult } from './models/notebook.models';
         <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <h1>Notatnik<span> głosowy</span></h1>
         <span class="connection" [class.online]="connected">{{ connected ? 'Połączono' : 'Łączenie…' }}</span>
+        <button mat-icon-button type="button" class="theme-toggle" (click)="toggleTheme()"
+          [attr.aria-label]="dark ? 'Włącz tryb jasny' : 'Włącz tryb ciemny'"
+          [title]="dark ? 'Włącz tryb jasny' : 'Włącz tryb ciemny'">
+          <mat-icon>{{ dark ? 'light_mode' : 'dark_mode' }}</mat-icon>
+        </button>
       </header>
       <app-voice-recorder #recorder></app-voice-recorder>
       <section class="processing" role="status" *ngIf="status === 'processing'">
@@ -143,6 +148,14 @@ export class AppComponent implements OnInit, OnDestroy {
     private audioPlayer: AudioPlayerService,
     private snack: MatSnackBar
   ) {}
+
+  dark = document.documentElement.classList.contains('dark');
+
+  toggleTheme(): void {
+    this.dark = document.documentElement.classList.toggle('dark');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', this.dark ? '#101233' : '#222669');
+    try { localStorage.setItem('notebook.theme', this.dark ? 'dark' : 'light'); } catch { /* Tylko ta sesja */ }
+  }
 
   ngOnInit(): void {
     this.ws.connect();

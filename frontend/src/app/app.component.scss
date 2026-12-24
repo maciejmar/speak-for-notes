@@ -5,6 +5,11 @@
 }
 .masthead, .panel-header, .mark { display: flex; align-items: center; gap: 10px; }
 .masthead { min-height: 84px; }
+.masthead .theme-toggle { background: var(--surface); color: var(--ink); }
+@media (max-width: 400px) {
+  .masthead { gap: 6px; }
+  h1 span { display: none; }
+}
 h1 { margin: 0; font-size: clamp(17px, 2vw, 23px); letter-spacing: -.05em; }
 h1 span { font-weight: 400; }
 .mark {
@@ -26,7 +31,7 @@ h1 span { font-weight: 400; }
   gap: 28px;
   margin-top: 26px;
 }
-.conversation-panel, .side-panel { min-width: 0; background: white; border-radius: 24px; }
+.conversation-panel, .side-panel { min-width: 0; background: var(--surface); border-radius: 24px; }
 .conversation-panel { grid-area: 1/2; padding: 18px; }
 .panel-header { font-weight: 700; font-size: 19px; letter-spacing: -.04em; }
 .panel-header > mat-icon { color: var(--blue); }
@@ -43,12 +48,12 @@ app-conversation { display: block; }
     min-width: 0; padding-inline: 5px; border-radius: 16px;
     --mdc-tab-indicator-active-indicator-height: 0;
     .tab-label, mat-icon { color: var(--ink); }
-    &.mdc-tab--active { background: var(--blue); .tab-label, mat-icon { color: white; } }
+    &.mdc-tab--active { background: var(--royal); .tab-label, mat-icon { color: white; } }
   }
 }
 .tab-label { font: 600 15px Inter, sans-serif; margin-left: 8px; }
 .processing {
-  margin-top: 14px; border-left: 6px solid var(--citrus); padding: 18px; background: white; border-radius: 12px;
+  margin-top: 14px; border-left: 6px solid var(--citrus); padding: 18px; background: var(--surface); border-radius: 12px;
   p { line-height: 1.6; margin-bottom: 0; overflow-wrap: anywhere; max-height: 38dvh; overflow: auto; }
 }
 @media (max-width: 880px) {

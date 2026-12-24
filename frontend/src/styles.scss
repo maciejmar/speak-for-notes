@@ -28,6 +28,8 @@ body.mat-app-background {
   --iris: #5559AC;
   --sand: #D4ACA2;
   --rose: #F39D9F;
+  --royal: #2B42EA;
+  --surface: white;
   --paper: #f3f3fb;
   --line: #22266920;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -43,10 +45,43 @@ body.mat-app-background {
   }
 }
 
+html.dark {
+  color-scheme: dark;
+  --paper: #101233;
+  --surface: #1b1e50;
+  --line: #5559ac99;
+  body.mat-app-background { color: #f3f3fb; }
+
+  // Osobny kontrast tekstu, bez zmiany ilustracji i kolorów dyktafonu.
+  .workspace, .masthead, .processing {
+    --ink: #f3f3fb;
+    --blue: #b6beff;
+    --iris: #c9caff;
+    --ember: var(--rose);
+    --mat-icon-button-disabled-icon-color: #b6beff88;
+    --mdc-chip-label-text-color: var(--ink);
+    --mdc-outlined-text-field-label-text-color: var(--iris);
+    --mdc-outlined-text-field-hover-label-text-color: var(--ink);
+    --mdc-outlined-text-field-focus-label-text-color: var(--rose);
+    --mdc-outlined-text-field-input-text-color: var(--ink);
+    --mdc-outlined-text-field-caret-color: var(--rose);
+    --mat-button-text-label-text-color: var(--rose);
+  }
+  .app-shell {
+    .theme-toggle, .section-header mat-icon, .item-top .item-icon, .item-top .item-label,
+    .category-chip { color: var(--rose) !important; }
+    .cal-filter, .cal-filter .mat-button-toggle { background: var(--paper); color: var(--ink); }
+    .cal-filter .mat-button-toggle-checked { background: var(--royal); color: white; }
+    .mat-mdc-chip .mdc-evolution-chip__text-label, .search-field input { color: var(--ink); }
+    .search-field .mdc-floating-label, .empty-cat button { color: var(--iris); }
+    .category-filters .active-chip { background: var(--royal) !important; }
+  }
+}
+
 body { scrollbar-color: var(--iris) var(--paper); }
 .app-shell {
   .mat-mdc-card {
-    background: white;
+    background: var(--surface);
     color: var(--ink);
     border: 1px solid var(--line);
     box-shadow: none;
