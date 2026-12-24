@@ -31,6 +31,14 @@ body.mat-app-background {
   -webkit-font-smoothing: antialiased;
   /* Zapobiegaj nadmiernemu scrollowaniu na iOS (rubber-band effect) */
   overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+app-root, app-voice-recorder, app-notes-list, app-calendar-view, app-cost-view {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ── PWA: Safe area (iPhone notch / Dynamic Island / home indicator) ── */

@@ -3,7 +3,7 @@ import {
   OnInit,
   OnDestroy,
 } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Subscription, timeout } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -41,8 +41,8 @@ import { NotesApiService } from '../../services/notes-api.service';
       <div class="search-bar">
         <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
           <mat-label>Szukaj w notatkach</mat-label>
-          <input matInput [(ngModel)]="searchQuery" maxlength="500" (ngModelChange)="onQueryChange($event)"
-            (keyup.enter)="search()" (keyup.escape)="clearSearch()" />
+          <input matInput #field [(ngModel)]="searchQuery" maxlength="500" (ngModelChange)="onQueryChange($event)"
+            enterkeyhint="search" (keydown.enter)="search(); field.blur()" (keyup.escape)="clearSearch()" />
           <button mat-icon-button matSuffix aria-label="Szukaj" (click)="search()"><mat-icon>search</mat-icon></button>
         </mat-form-field>
       </div>
@@ -69,7 +69,7 @@ import { NotesApiService } from '../../services/notes-api.service';
       </mat-chip-set>
 
       <!-- Wyniki wyszukiwania RAG -->
-      <div *ngIf="searchResults" class="search-results">
+      <div *ngIf="searchResults" class="search-results" aria-live="polite">
         <div class="section-header">
           <mat-icon>auto_awesome</mat-icon>
           <span>Wyniki dla „{{ lastQuery }}”</span>
@@ -78,6 +78,7 @@ import { NotesApiService } from '../../services/notes-api.service';
           </button>
         </div>
         <pre class="rag-results">{{ searchResults }}</pre>
+        <button mat-button *ngIf="preview" (click)="search()">Szukaj też po znaczeniu</button>
       </div>
 
       <!-- Spinner -->
@@ -125,6 +126,9 @@ import { NotesApiService } from '../../services/notes-api.service';
 })
 export class NotesListComponent implements OnInit, OnDestroy {
   private request?: Subscription;
+  private listRequest?: Subscription;
+  private debounce?: ReturnType<typeof setTimeout>;
+  preview = false;
   notes: NotesResponse | null = null;
   selectedCategory = '';
   searchQuery = '';
@@ -147,7 +151,8 @@ export class NotesListComponent implements OnInit, OnDestroy {
   /** Pierwsze ładowanie ze spinnerem; kolejne po cichu – zmieniają się tylko różniące się karty. */
   loadNotes(): void {
     this.loading = this.notes === null;
-    this.api.getNotes(this.selectedCategory).subscribe({
+    this.listRequest?.unsubscribe();
+    this.listRequest = this.api.getNotes(this.selectedCategory).subscribe({
       next: (data) => {
         this.notes = data;
         this.loading = false;
@@ -161,42 +166,62 @@ export class NotesListComponent implements OnInit, OnDestroy {
   }
 
   searchAll(query: string): void {
-    if (this.selectedCategory) this.selectCategory('');
+    if (this.selectedCategory) {
+      this.selectedCategory = '';
+      this.loadNotes();
+    }
     this.searchQuery = query;
     this.search();
   }
 
   onQueryChange(value: string): void {
-    if (value.trim() !== this.lastQuery) {
-      this.request?.unsubscribe();
-      this.searching = false;
-      this.searchResults = null;
-    }
+    clearTimeout(this.debounce);
+    this.request?.unsubscribe();
+    this.searching = false;
+    this.searchResults = null;
+    if (value.trim().length >= 2) this.debounce = setTimeout(() => this.search(false), 350);
   }
 
-  search(): void {
+  search(semantic = true): void {
+    clearTimeout(this.debounce);
+    this.preview = !semantic;
     this.request?.unsubscribe();
     this.lastQuery = this.searchQuery.trim();
     if (!this.lastQuery) return this.clearSearch();
     this.searchResults = null;
     this.searching = true;
-    this.request = this.api.searchNotes(this.lastQuery, this.selectedCategory, 20).subscribe({
+    this.request = this.api.searchNotes(this.lastQuery, this.selectedCategory, 20, semantic).pipe(timeout(8000)).subscribe({
       next: (r) => {
-        this.searchResults = r.results;
+        this.searchResults = r?.results || this.localResults();
         this.searching = false;
       },
       error: () => {
-        this.searchResults = 'Nie udało się wyszukać notatek. Spróbuj ponownie.';
+        this.searchResults = this.localResults();
         this.searching = false;
       },
     });
   }
 
+  private localResults(): string {
+    if (!this.notes) return 'Wyszukiwarka niedostępna. Spróbuj ponownie.';
+    const fold = (s: string) => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/\p{M}/gu, '');
+    const words = fold(this.lastQuery).match(/[a-z0-9]+/g) ?? [];
+    const hits = this.visibleCategories.flatMap(cat => this.getNotes(cat)).filter(note => {
+      const text = fold([note.content, note.raw_transcription, note.enrichment].join(' '));
+      return words.length && words.every(word => text.includes(word));
+    });
+    return 'Serwer wyszukiwania niedostępny. Tylko pobrane notatki:\n\n' +
+      (hits.map(note => note.content).join('\n\n') || 'Brak dopasowań.');
+  }
+
   ngOnDestroy(): void {
+    this.listRequest?.unsubscribe();
+    clearTimeout(this.debounce);
     this.request?.unsubscribe();
   }
 
   clearSearch(): void {
+    clearTimeout(this.debounce);
     this.request?.unsubscribe();
     this.searching = false;
     this.searchResults = null;
@@ -206,9 +231,9 @@ export class NotesListComponent implements OnInit, OnDestroy {
 
   selectCategory(cat: string): void {
     this.selectedCategory = cat;
-    this.clearSearch();
     this.notes = null; // inny filtr – pokaż spinner
     this.loadNotes();
+    if (this.searchQuery.trim()) this.search(!this.preview);
   }
 
   get visibleCategories(): NoteCategory[] {

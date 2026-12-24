@@ -66,7 +66,9 @@ input { margin: 0; width: 18px; height: 18px; accent-color: var(--rose); }
   .recorder-wrap { display: flex; flex-direction: column; }
   .art { width: min(100%, 290px); }
   canvas { mask-image: linear-gradient(black 32%, #0002 50%, #0003 90%); }
-  .controls { text-align: center; padding: 0 12px 12px; }
+  .controls { width: 100%; min-width: 0; text-align: center; padding: 0 12px 12px; }
+  button, label, select { max-width: 100%; }
+  select { font-size: 16px; }
   .actions, .options { justify-content: center; margin: 10px 0 0; }
   .options { margin-top: 2px; }
   h2 { font-size: 40px; }

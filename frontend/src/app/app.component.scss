@@ -1,10 +1,12 @@
 .app-shell {
+  overflow-wrap: anywhere;
+  max-width: 100%;
   width: min(94%, 1190px);
   margin: auto;
   padding: var(--safe-top) var(--safe-right) max(36px, var(--safe-bottom)) var(--safe-left);
 }
 .masthead, .panel-header, .mark { display: flex; align-items: center; gap: 10px; }
-.masthead { min-height: 84px; }
+.masthead { min-height: 84px; flex-wrap: wrap; }
 .masthead .wake[aria-pressed="true"] { color: var(--blue); background: var(--panel); box-shadow: var(--lift); }
 .masthead .theme-toggle { background: var(--panel); box-shadow: var(--lift); color: var(--ink); }
 @media (max-width: 400px) {
@@ -68,6 +70,8 @@ app-conversation { display: block; }
   .masthead { min-height: 64px; }
 }
 @media (max-width: 490px) {
+  .side-tabs ::ng-deep .mat-mdc-tab { flex: 1 1 0; padding-inline: 2px; }
+  .side-tabs ::ng-deep .mdc-tab__content { min-width: 0; }
   .side-tabs mat-icon { display: none; }
   .tab-label { margin: 0; font-size: 13px; }
   .connection { font-size: 11px; }

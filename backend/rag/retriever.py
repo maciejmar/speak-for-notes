@@ -56,12 +56,14 @@ async def _semantic_scores(query: str, k: int, category: str) -> dict[str, float
         return {}
 
 
-async def retrieve_relevant_notes(query: str, k: int = 4, category_filter: str = "") -> list[Document]:
+async def retrieve_relevant_notes(
+    query: str, k: int = 4, category_filter: str = "", *, semantic: bool = True
+) -> list[Document]:
     from backend.mcp.tools.notes_tool import _load_notes
 
     if not tokens(query):
         return []
-    scores = await _semantic_scores(query, k, category_filter)
+    scores = await _semantic_scores(query, k, category_filter) if semantic else {}
     # Indeks bywa niepełny po awarii lub nieaktualny po usunięciu notatki.
     matches = await asyncio.to_thread(lambda: rank_notes(_load_notes(), query, scores, category_filter, k))
     return [Document(page_content=n.get("content", ""), metadata=n) for n in matches]

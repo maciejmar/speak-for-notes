@@ -7,6 +7,9 @@
 
 .search-field {
   width: 100%;
+  min-width: 0;
+  input { font-size: 16px; }
+  ::ng-deep .mat-mdc-form-field-infix { min-width: 0; width: auto; }
   ::ng-deep .mat-mdc-text-field-wrapper {
     background: var(--paper);
     --mdc-outlined-text-field-container-shape: 14px;
@@ -64,6 +67,8 @@
 }
 
 .section-header {
+  span { min-width: 0; overflow-wrap: anywhere; }
+  button, mat-icon { flex-shrink: 0; }
   display: flex;
   align-items: center;
   gap: 8px;
@@ -115,6 +120,7 @@
 }
 
 .note-footer {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   font-size: 0.7rem;
@@ -131,6 +137,8 @@
 }
 
 .search-results {
+  min-width: 0;
+  max-width: 100%;
   background: rgba(255, 200, 0, 0.05);
   border: 1px solid rgba(255, 200, 0, 0.15);
   border-radius: 8px;

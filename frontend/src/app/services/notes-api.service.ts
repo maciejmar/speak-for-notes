@@ -19,13 +19,14 @@ export class NotesApiService {
   searchNotes(
     query: string,
     category = '',
-    limit = 5
+    limit = 5,
+    semantic = true
   ): Observable<{ query: string; results: string }> {
-    let params = new HttpParams().set('q', query).set('limit', limit);
+    let params = new HttpParams().set('q', query).set('limit', limit).set('semantic', semantic);
     if (category) params = params.set('category', category);
     return this.http.get<{ query: string; results: string }>(
       `${this.base}/api/notes/search`,
-      { params }
+      { params, headers: { 'ngsw-bypass': 'true' } }
     );
   }
 

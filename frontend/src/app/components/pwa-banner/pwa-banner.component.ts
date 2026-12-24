@@ -135,6 +135,14 @@ import { PwaService } from '../../services/pwa.service';
       white-space: nowrap;
     }
 
+    @media (max-width: 480px) {
+      .install-banner, .update-banner { flex-wrap: wrap; gap: 6px; }
+      .install-banner .banner-content { flex-basis: 100%; }
+      .banner-actions { margin-left: auto; }
+      .banner-text strong, .banner-text span { white-space: normal; }
+      .banner-content { overflow-wrap: anywhere; }
+    }
+
     @keyframes slideUp {
       from { transform: translateY(100%); }
       to   { transform: translateY(0); }

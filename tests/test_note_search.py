@@ -55,6 +55,24 @@ class NoteSearchTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("stara wersja", result)
         self.assertNotIn("dentysty", await notes_tool.search_notes_semantic("leczenie zęba", category="general"))
 
+    async def test_description_with_partial_evidence(self):
+        self.data['task'].append({'content': 'Naprawa samochodu w warsztacie na Długiej'})
+        result = await notes_tool.search_notes_semantic('szukam informacji o tym gdzie zostawiłem samochód do naprawy')
+        self.assertIn('Naprawa', result)
+        self.assertNotIn('Warsztaty', result)
+
+    async def test_local_search_no_embedding(self):
+        with patch.object(retriever, 'embed_text') as embed:
+            result = await notes_tool.search_notes_semantic('stomatolog', semantic=False)
+            self.assertIn('dentysty', result)
+            embed.assert_not_called()
+
+    async def test_polish_inflection_and_short_forms(self):
+        self.data['general'].append({'content': 'Ubezpieczenie auta, polisa ABC123'})
+        for query in ['ubezpieczeniu', 'autem', 'samochód', 'ABC', '123']:
+            with self.subTest(query=query):
+                self.assertIn('polisa', await notes_tool.search_notes_semantic(query))
+
     async def test_exact_before_semantic(self):
         self.client.query_points.return_value.points = [
             SimpleNamespace(score=.88, payload={"note_id": "b2", "content": "Warsztaty w Łodzi"})]
