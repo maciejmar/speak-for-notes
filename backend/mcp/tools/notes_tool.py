@@ -132,83 +132,18 @@ async def save_note(
 async def search_notes_semantic(
     query: str, limit: int = 5, category: str = ""
 ) -> str:
-    """
-    Wyszukaj notatki semantycznie przez Qdrant (RAG retrieval).
+    """Wyszukaj notatki po słowach kluczowych lub opisie, opcjonalnie w kategorii."""
+    from backend.rag.retriever import retrieve_relevant_notes
 
-    Args:
-        query: Zapytanie wyszukiwania w języku naturalnym.
-        limit: Maksymalna liczba wyników (domyślnie 5).
-        category: Ogranicz do kategorii (opcjonalnie).
-
-    Returns:
-        Dopasowane notatki z wynikami trafności.
-    """
-    try:
-        query_embedding = await _embed(query)
-        client = _qdrant()
-        await _ensure_collection(client)
-
-        search_filter = None
-        if category and category in CATEGORIES:
-            from qdrant_client.models import FieldCondition, Filter, MatchValue
-
-            search_filter = Filter(
-                must=[FieldCondition(key="category", match=MatchValue(value=category))]
-            )
-
-        results = (
-            await client.query_points(
-                collection_name=settings.qdrant_collection,
-                query=query_embedding,
-                limit=limit,
-                query_filter=search_filter,
-                with_payload=True,
-            )
-        ).points
-        await client.close()
-
-        if not results:
-            return "Nie znaleziono pasujących notatek."
-
-        formatted = []
-        for r in results:
-            p = r.payload
-            label = CATEGORY_LABELS.get(p.get("category", ""), p.get("category", ""))
-            enrichment_line = (
-                f"\nDodatkowe info: {p['enrichment']}" if p.get("enrichment") else ""
-            )
-            formatted.append(
-                f"[{label}] (trafność: {r.score:.2f})\n"
-                f"Treść: {p['content']}"
-                f"{enrichment_line}"
-            )
-
-        return "\n\n---\n\n".join(formatted)
-
-    except Exception:
-        # Fallback: przeszukiwanie słów kluczowych z JSON
-        return _keyword_search(query, limit, category)
-
-
-def _keyword_search(query: str, limit: int, category: str) -> str:
-    notes = _load_notes()
-    query_lower = query.lower()
-    results: list[str] = []
-
-    for cat, cat_notes in notes.items():
-        if category and cat != category:
-            continue
-        for note in cat_notes:
-            if query_lower in note.get("content", "").lower() or query_lower in note.get(
-                "raw_transcription", ""
-            ).lower():
-                label = CATEGORY_LABELS.get(cat, cat)
-                results.append(f"[{label}]\nTreść: {note['content']}")
-
-    if not results:
+    docs = await retrieve_relevant_notes(query, k=limit, category_filter=category)
+    if not docs:
         return "Nie znaleziono pasujących notatek."
-
-    return "\n\n---\n\n".join(results[:limit])
+    results = []
+    for doc in docs:
+        cat = doc.metadata["category"]
+        date = doc.metadata.get("created_at", "")[:10]
+        results.append(f"[{CATEGORY_LABELS.get(cat, cat)}] {date}\n{doc.page_content}")
+    return "\n\n---\n\n".join(results)
 
 
 def get_notes(category: str = "", limit: int = 20) -> str:

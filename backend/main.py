@@ -258,11 +258,11 @@ async def api_get_notes(
 
 @app.get("/api/notes/search")
 async def api_search_notes(
-    q: str = Query(..., description="Zapytanie semantyczne (RAG)"),
+    q: str = Query(..., min_length=1, max_length=500, description="Słowa kluczowe lub opis"),
     category: str = Query("", description="Filtruj według kategorii"),
     limit: int = Query(5, ge=1, le=20),
 ):
-    """Semantyczne wyszukiwanie notatek przez Qdrant (RAG)."""
+    """Wyszukiwanie tekstowe i semantyczne w aktualnych notatkach."""
     result = await search_notes_semantic(query=q, limit=limit, category=category)
     return {"query": q, "results": result}
 

@@ -1,7 +1,9 @@
 import {
   Component,
   OnInit,
+  OnDestroy,
 } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -39,7 +41,8 @@ import { NotesApiService } from '../../services/notes-api.service';
       <div class="search-bar">
         <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
           <mat-label>Szukaj w notatkach</mat-label>
-          <input matInput [(ngModel)]="searchQuery" (keyup.enter)="search()" />
+          <input matInput [(ngModel)]="searchQuery" maxlength="500" (ngModelChange)="onQueryChange($event)"
+            (keyup.enter)="search()" (keyup.escape)="clearSearch()" />
           <button mat-icon-button matSuffix aria-label="Szukaj" (click)="search()"><mat-icon>search</mat-icon></button>
         </mat-form-field>
       </div>
@@ -70,7 +73,7 @@ import { NotesApiService } from '../../services/notes-api.service';
         <div class="section-header">
           <mat-icon>auto_awesome</mat-icon>
           <span>Wyniki dla „{{ lastQuery }}”</span>
-          <button mat-icon-button (click)="clearSearch()">
+          <button mat-icon-button aria-label="Wyczyść wyszukiwanie" (click)="clearSearch()">
             <mat-icon>close</mat-icon>
           </button>
         </div>
@@ -78,12 +81,12 @@ import { NotesApiService } from '../../services/notes-api.service';
       </div>
 
       <!-- Spinner -->
-      <div class="spinner-wrap" *ngIf="loading">
+      <div class="spinner-wrap" *ngIf="(loading && !searchResults) || searching">
         <mat-spinner diameter="36"></mat-spinner>
       </div>
 
       <!-- Lista notatek -->
-      <div *ngIf="!loading && !searchResults">
+      <div *ngIf="!loading && !searching && !searchResults">
         <div class="empty-cat" *ngIf="!visibleCategories.length">
           {{ notes ? 'Nie masz jeszcze notatek. Włącz mikrofon i powiedz „Notatnik, zapisz”.' : 'Nie udało się pobrać notatek.' }}
           <button mat-button *ngIf="!notes" (click)="loadNotes()">Spróbuj ponownie</button>
@@ -120,13 +123,15 @@ import { NotesApiService } from '../../services/notes-api.service';
   `,
   styleUrls: ['./notes-list.component.scss'],
 })
-export class NotesListComponent implements OnInit {
+export class NotesListComponent implements OnInit, OnDestroy {
+  private request?: Subscription;
   notes: NotesResponse | null = null;
   selectedCategory = '';
   searchQuery = '';
   searchResults: string | null = null;
   lastQuery = '';
   loading = false;
+  searching = false;
 
   categories = (Object.keys(CATEGORY_CONFIG) as NoteCategory[]).map((k) => ({
     key: k,
@@ -155,21 +160,47 @@ export class NotesListComponent implements OnInit {
     return `${note.id}:${note.content}`;
   }
 
+  searchAll(query: string): void {
+    if (this.selectedCategory) this.selectCategory('');
+    this.searchQuery = query;
+    this.search();
+  }
+
+  onQueryChange(value: string): void {
+    if (value.trim() !== this.lastQuery) {
+      this.request?.unsubscribe();
+      this.searching = false;
+      this.searchResults = null;
+    }
+  }
+
   search(): void {
-    if (!this.searchQuery.trim()) return;
-    this.loading = true;
-    this.lastQuery = this.searchQuery;
-    this.api.searchNotes(this.searchQuery, this.selectedCategory).subscribe({
+    this.request?.unsubscribe();
+    this.lastQuery = this.searchQuery.trim();
+    if (!this.lastQuery) return this.clearSearch();
+    this.searchResults = null;
+    this.searching = true;
+    this.request = this.api.searchNotes(this.lastQuery, this.selectedCategory, 20).subscribe({
       next: (r) => {
         this.searchResults = r.results;
-        this.loading = false;
+        this.searching = false;
       },
-      error: () => (this.loading = false),
+      error: () => {
+        this.searchResults = 'Nie udało się wyszukać notatek. Spróbuj ponownie.';
+        this.searching = false;
+      },
     });
   }
 
+  ngOnDestroy(): void {
+    this.request?.unsubscribe();
+  }
+
   clearSearch(): void {
+    this.request?.unsubscribe();
+    this.searching = false;
     this.searchResults = null;
+    this.lastQuery = '';
     this.searchQuery = '';
   }
 

@@ -131,7 +131,7 @@ def _calendar_overview(days_back: int = 7, max_upcoming: int = 15) -> str:
 
 _NAV_RE = re.compile(
     r"\b(poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])\w*\b.*?"
-    r"\b(kalendarz|notat|koszt)",
+    r"\b(kalendarz|notat|koszt)\w*[.?!\s]*$",
     re.IGNORECASE,
 )
 _NAV_VIEW = {"kalendarz": ("calendar", "Otwieram kalendarz."),
@@ -188,7 +188,7 @@ async def generate_response(state: NotebookState) -> dict:
             f"Dzisiaj jest {date.today().isoformat()}.\n\n"
             f"Spis notatek użytkownika wg kategorii:\n{notes_overview(max_per_category=30)}\n\n"
             f"Kalendarz (ostatni tydzień i nadchodzące wpisy, wg dni):\n{_calendar_overview()}\n\n"
-            f"Notatki najbardziej związane z pytaniem (wyszukiwanie semantyczne):\n{rag_context}"
+            f"Notatki najbardziej związane z pytaniem (wyszukiwanie tekstowe i semantyczne):\n{rag_context}"
         )
 
         history = list(state.messages[-10:]) if state.messages else []

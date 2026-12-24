@@ -61,6 +61,7 @@ export class VoiceService implements OnDestroy {
   private isRecording$ = new BehaviorSubject<boolean>(false);
   private voiceEvent$ = new Subject<VoiceEvent>();
   private navigate$ = new Subject<NavView>();
+  readonly noteSearch = new Subject<string>();
   private statusMsg$ = new BehaviorSubject<string>('Naciśnij mikrofon, aby aktywować');
 
   readonly isListening = this.isListening$.asObservable();
@@ -252,12 +253,25 @@ export class VoiceService implements OnDestroy {
     if (this.isRecording$.value || this.recordingPending) return;
 
     // 1. Nawigacja: „Notatnik, pokaż kalendarz”, „Notatnik, przejdź do kosztów”
+    // Nie ucinaj dopowiedzenia „o …” po częściowym wyniku „pokaż notatki”.
+    const search = /notatniku?,?\s+(?:znajd[źz]|wyszukaj|szukaj)\s+(.*)/.exec(transcript);
     const nav = this.NAV_VERB_RE.exec(transcript);
+    if (search || (nav && nav[1].startsWith('poka') && /notatk/.test(transcript.slice(nav.index + nav[0].length)))) {
+      if (!isFinal) return;
+      const rest = search ? search[1] : transcript.slice(nav!.index + nav![0].length);
+      const query = rest.trim().replace(/^(?:mi\s+)?(?:moje\s+)?(?:w\s+)?notatk\S*\s*/i, '')
+        .replace(/^(?:o|na temat|dotycz[ąa]ce)\s+/i, '').replace(/[.?!]+$/, '').trim();
+      this._stopRecognition();
+      this.navigate$.next('notes');
+      this.noteSearch.next(query);
+      this._scheduleRestart(300);
+      return;
+    }
     if (nav) {
       const rest = transcript.slice(nav.index + nav[0].length);
       const target = this.NAV_TARGET_RE.exec(rest);
       if (target) {
-            this.navigate$.next(this.NAV_VIEWS[target[1]]);
+        this.navigate$.next(this.NAV_VIEWS[target[1]]);
         // Nowa sesja rozpoznawania – inaczej to samo polecenie wykryłoby się ponownie
         this._stopRecognition();
         this._scheduleRestart(300);

@@ -1,0 +1,63 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from backend.mcp.tools import notes_tool
+from backend.rag import retriever
+
+
+class NoteSearchTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.data = {
+            "task": [{"id": "a1", "content": "Zarezerwować wizytę u dentysty w Łodzi",
+                      "raw_transcription": "Gabinet stomatologiczny", "created_at": "2025-01-01"}],
+            "general": [{"id": "b2", "content": "Warsztaty w Łodzi"}],
+        }
+        self.client = AsyncMock()
+        self.client.query_points.return_value = SimpleNamespace(points=[])
+        for p in (patch.object(notes_tool, "_load_notes", return_value=self.data),
+                  patch.object(notes_tool, "_embed", return_value=[1.0]),
+                  patch.object(notes_tool, "_qdrant", return_value=self.client),
+                  patch.object(retriever, "_get_client", return_value=self.client),
+                  patch.object(retriever, "embed_text", return_value=[1.0]),
+                  patch.object(retriever, "_qdrant_down_until", 0)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    async def test_empty_index_does_not_hide_keywords(self):
+        result = await notes_tool.search_notes_semantic("lodzi dentysta")
+        self.assertIn("dentysty", result.split("---")[0])
+
+    async def test_outage_and_description(self):
+        self.client.query_points.side_effect = TimeoutError
+        result = await retriever.get_rag_context("Znajdź mi notatkę o wizycie u dentysty")
+        self.assertIn("dentysty", result)
+        self.assertIn("dentysty", await notes_tool.search_notes_semantic("stomatologiczny"))
+
+    async def test_short_description_with_filler_words(self):
+        result = await notes_tool.search_notes_semantic("gdzie mam zapisaną notatkę o dentyście")
+        self.assertIn("dentysty", result)
+
+    async def test_polish_locative(self):
+        self.assertIn("dentysty", await notes_tool.search_notes_semantic("dentyście"))
+
+    async def test_filter_and_typo(self):
+        self.assertIn("dentysty", await notes_tool.search_notes_semantic("dentysyt", category="task"))
+        self.assertNotIn("dentysty", await notes_tool.search_notes_semantic("lodzi", category="general"))
+        self.assertNotIn("dentysty", await notes_tool.search_notes_semantic("samolot"))
+
+    async def test_semantic_results_use_current_data(self):
+        self.client.query_points.return_value.points = [
+            SimpleNamespace(score=.91, payload={"note_id": key, "content": "stara wersja"})
+            for key in ("deleted", "a1", "a1")]
+        result = await notes_tool.search_notes_semantic("leczenie zęba")
+        self.assertEqual(result.count("dentysty"), 1)
+        self.assertNotIn("stara wersja", result)
+        self.assertNotIn("dentysty", await notes_tool.search_notes_semantic("leczenie zęba", category="general"))
+
+    async def test_exact_before_semantic(self):
+        self.client.query_points.return_value.points = [
+            SimpleNamespace(score=.88, payload={"note_id": "b2", "content": "Warsztaty w Łodzi"})]
+        result = await notes_tool.search_notes_semantic("dentysty", limit=1)
+        self.assertIn("dentysty", result)
+        self.assertNotIn("Warsztaty", result)

@@ -134,6 +134,20 @@ body { scrollbar-color: var(--iris) var(--paper); }
 }
 
 /* ── Animations ── */
+/* Atlas: spoczynek, trzy stopnie otwarcia ust, mrugnięcie. */
+@keyframes portrait-speak {
+  0%, 12%, 23%, 30%, 43%, 56%, 66%, 79%, 89%, 96% { background-position-x: 0; }
+  4%, 9%, 18%, 25%, 39%, 48%, 54%, 62%, 74%, 85%, 93% { background-position-x: 25%; }
+  6%, 15%, 27%, 37%, 45%, 52%, 64%, 76%, 83%, 91% { background-position-x: 50%; }
+  20%, 50%, 60%, 87% { background-position-x: 75%; }
+  28%, 77% { background-position-x: 100%; }
+}
+
+@keyframes portrait-nod {
+  35% { transform: rotate(-1.3deg) translateY(1%); }
+  72% { transform: rotate(.6deg); }
+}
+
 @keyframes pulse-ring {
   0% { transform: scale(0.8); opacity: 1; }
   100% { transform: scale(1.6); opacity: 0; }

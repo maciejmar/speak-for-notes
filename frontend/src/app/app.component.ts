@@ -228,6 +228,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
     // Nawigacja głosowa wykonywana od razu („Notatnik, pokaż kalendarz”)
     this.subs.add(this.voice.navigate.subscribe((view) => this.openView(view)));
+    this.subs.add(this.voice.noteSearch.subscribe(query => {
+      this.notesListRef.searchAll(query);
+    }));
 
     // Obsługuj zdarzenia głosowe
     this.subs.add(

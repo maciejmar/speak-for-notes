@@ -1,10 +1,6 @@
-"""
-RAG Retriever – pobieranie kontekstu z Qdrant do generowania odpowiedzi.
+"""Wspólne wyszukiwanie tekstowe i semantyczne w notatkach."""
 
-Pipeline:
-  zapytanie użytkownika → embedding → Qdrant search → formatowanie kontekstu
-"""
-
+import asyncio
 import logging
 import time
 
@@ -14,6 +10,7 @@ from qdrant_client.models import FieldCondition, Filter, MatchValue
 
 from backend.config import settings
 from backend.rag.embeddings import embed_text
+from backend.rag.ranking import rank_notes, tokens
 
 logger = logging.getLogger(__name__)
 
@@ -31,46 +28,43 @@ def _get_client() -> AsyncQdrantClient:
     return _client
 
 
-async def retrieve_relevant_notes(
-    query: str,
-    k: int = 4,
-    category_filter: str = "",
-) -> list[Document]:
-    """
-    Pobierz k najistotniejszych notatek dla zapytania (RAG retrieval).
-
-    Notatki są zapisywane w Qdrant z płaskim payloadem (content, category,
-    created_at, enrichment…) przez narzędzie MCP save_note – cały payload
-    trafia do metadata dokumentu.
-    """
+async def _semantic_scores(query: str, k: int, category: str) -> dict[str, float]:
     global _qdrant_down_until
     if time.monotonic() < _qdrant_down_until:
-        return []
-
+        return {}
     try:
         query_filter = None
-        if category_filter:
-            query_filter = Filter(
-                must=[FieldCondition(key="category", match=MatchValue(value=category_filter))]
+        if category:
+            query_filter = Filter(must=[FieldCondition(key="category", match=MatchValue(value=category))])
+        async with asyncio.timeout(2.5):
+            result = await _get_client().query_points(
+                collection_name=settings.qdrant_collection,
+                query=await embed_text(query),
+                limit=max(12, 3 * k),
+                query_filter=query_filter,
+                with_payload=["note_id"],
             )
-
-        vector = await embed_text(query)
-        result = await _get_client().query_points(
-            collection_name=settings.qdrant_collection,
-            query=vector,
-            limit=k,
-            query_filter=query_filter,
-            with_payload=True,
-        )
-        return [
-            Document(page_content=(p.payload or {}).get("content", ""), metadata=dict(p.payload or {}))
-            for p in result.points
-        ]
-
-    except Exception as e:
+        scores = {}
+        for point in result.points:
+            note_id = (point.payload or {}).get("note_id")
+            if note_id:
+                scores[note_id] = max(scores.get(note_id, 0), point.score)
+        return scores
+    except Exception as exc:
         _qdrant_down_until = time.monotonic() + _QDRANT_DOWN_TTL_S
-        logger.warning("RAG niedostępny (%s: %s) – pomijam na %.0fs", type(e).__name__, e, _QDRANT_DOWN_TTL_S)
+        logger.warning("Wyszukiwanie lokalne bez wektorów (%s)", type(exc).__name__)
+        return {}
+
+
+async def retrieve_relevant_notes(query: str, k: int = 4, category_filter: str = "") -> list[Document]:
+    from backend.mcp.tools.notes_tool import _load_notes
+
+    if not tokens(query):
         return []
+    scores = await _semantic_scores(query, k, category_filter)
+    # Indeks bywa niepełny po awarii lub nieaktualny po usunięciu notatki.
+    matches = await asyncio.to_thread(lambda: rank_notes(_load_notes(), query, scores, category_filter, k))
+    return [Document(page_content=n.get("content", ""), metadata=n) for n in matches]
 
 
 def format_context(documents: list[Document]) -> str:
@@ -93,7 +87,7 @@ def format_context(documents: list[Document]) -> str:
         created = meta.get("created_at", "")[:10]
         enrichment = meta.get("enrichment", "")
 
-        note_text = f"{i}. [{category.upper()}] ({created})\n   {doc.page_content}"
+        note_text = f"{i}. #{meta.get('id', '')} [{category.upper()}] ({created})\n   {doc.page_content}"
         if enrichment:
             note_text += f"\n   Kontekst: {enrichment[:200]}..."
         parts.append(note_text)
