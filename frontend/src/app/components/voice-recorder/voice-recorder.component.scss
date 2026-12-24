@@ -32,14 +32,77 @@
   margin: 8px 0;
 }
 
-.ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 2px solid rgba(124, 124, 255, 0.4);
-  animation: pulse-ring 2s ease-out infinite;
+.live {
+  gap: 8px;
+  padding-block: 12px;
 
-  &.ring-1 { width: 120px; height: 120px; animation-delay: 0s; }
-  &.ring-2 { width: 150px; height: 150px; animation-delay: 0.5s; }
+  .mic-container {
+    width: min(100%, 32svh, 306px);
+    height: auto;
+    aspect-ratio: 86 / 64;
+    margin: 0;
+  }
+
+  .mic-btn {
+    position: absolute;
+    left: 19%;
+    top: 18%;
+    translate: -50% -50%;
+    width: 44px !important;
+    height: 44px !important;
+    border-radius: 50%;
+  }
+
+  .audio-waves { height: 22px; }
+}
+
+.power {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: white;
+}
+
+.studio, .portrait {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.studio { background: url('/assets/studio-mic.png') center / contain no-repeat; }
+.portrait {
+  background: url('/assets/speaker-strip.png') 0 0 / 500% 100% no-repeat;
+  transform-origin: 68% 94%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portrait:not(.paused) {
+    animation: speak 5.2s steps(1, end) infinite, nod 3.7s ease-in-out infinite;
+  }
+}
+
+/* Atlas: spoczynek, trzy stopnie otwarcia ust, mrugnięcie. */
+@keyframes speak {
+  0%, 12%, 23%, 30%, 43%, 56%, 66%, 79%, 89%, 96% { background-position-x: 0; }
+  4%, 9%, 18%, 25%, 39%, 48%, 54%, 62%, 74%, 85%, 93% { background-position-x: 25%; }
+  6%, 15%, 27%, 37%, 45%, 52%, 64%, 76%, 83%, 91% { background-position-x: 50%; }
+  20%, 50%, 60%, 87% { background-position-x: 75%; }
+  28%, 77% { background-position-x: 100%; }
+}
+
+@keyframes nod {
+  35% { transform: rotate(-1.3deg) translateY(1%); }
+  72% { transform: rotate(.6deg); }
+}
+
+@media (max-height: 700px) {
+  .live { gap: 4px; padding-block: 6px; }
+  .live .audio-waves, .live .app-title { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live .mic-btn.recording, .live .wave { animation: none; }
 }
 
 .mic-btn {

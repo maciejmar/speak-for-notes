@@ -18,7 +18,7 @@ import { VoiceService } from '../../services/voice.service';
   standalone: true,
   imports: [CommonModule, MatButtonModule, MatIconModule, MatTooltipModule],
   template: `
-    <div class="recorder-wrap">
+    <div class="recorder-wrap" [class.live]="isListening || isRecording">
       <!-- Ikona tytułu -->
       <div class="app-title">
         <mat-icon class="title-icon">mic_none</mat-icon>
@@ -27,9 +27,9 @@ import { VoiceService } from '../../services/voice.service';
 
       <!-- Centralny przycisk mikrofonu -->
       <div class="mic-container" [class.active]="isListening" [class.recording]="isRecording">
-        <!-- Animowane pierścienie -->
-        <div class="ring ring-1" *ngIf="isListening || isRecording"></div>
-        <div class="ring ring-2" *ngIf="isListening || isRecording"></div>
+        <div *ngIf="isListening || isRecording" class="studio" aria-hidden="true">
+          <div class="portrait" [class.paused]="status === 'processing'"></div>
+        </div>
 
         <button
           mat-fab
@@ -38,9 +38,11 @@ import { VoiceService } from '../../services/voice.service';
           [class.recording]="isRecording"
           [class.processing]="status === 'processing'"
           (click)="toggleListening()"
+          [attr.aria-label]="isListening ? 'Wyłącz mikrofon' : 'Włącz mikrofon'"
           [matTooltip]="isListening ? 'Zatrzymaj nasłuchiwanie' : 'Aktywuj nasłuchiwanie'"
         >
-          <mat-icon>{{ micIcon }}</mat-icon>
+          <mat-icon *ngIf="!isListening && !isRecording">mic_off</mat-icon>
+          <span *ngIf="isListening || isRecording" class="power" aria-hidden="true"></span>
         </button>
       </div>
 
@@ -108,11 +110,6 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
     );
   }
 
-  get micIcon(): string {
-    if (this.isRecording) return 'fiber_manual_record';
-    if (this.isListening) return 'mic';
-    return 'mic_off';
-  }
 
   toggleListening(): void {
     if (this.isListening) {
