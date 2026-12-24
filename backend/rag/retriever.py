@@ -28,18 +28,65 @@ def _get_client() -> AsyncQdrantClient:
     return _client
 
 
-async def _semantic_scores(query: str, k: int, category: str) -> dict[str, float]:
+async def check_index() -> dict[str, str]:
+    from backend.mcp.tools.notes_tool import _load_notes
+
+    client = _get_client()
+    name = settings.qdrant_collection
+    async with asyncio.timeout(5):
+        if not await client.collection_exists(name):
+            return {'qdrant': 'missing', 'coverage': 'unknown'}
+        info = await client.get_collection(name)
+        if getattr(info.config.params.vectors, 'size', None) != settings.embedding_size:
+            return {'qdrant': 'dimension_mismatch', 'coverage': 'unknown'}
+        notes = await asyncio.to_thread(_load_notes)
+        pending = {n['id'] for items in notes.values() for n in items}
+        if not pending:
+            return {'qdrant': 'ok', 'coverage': 'empty'}
+        offset = None
+        while pending:
+            page, offset = await client.scroll(name, offset=offset, limit=256,
+                                               with_payload=['note_id'], with_vectors=False)
+            pending.difference_update((p.payload or {}).get('note_id') for p in page)
+            if offset is None:
+                break
+        return {'qdrant': 'ok', 'coverage': 'incomplete' if pending else 'complete'}
+
+
+_health_lock = asyncio.Lock()
+_health_cache: dict[str, str] = {}
+_expires = 0.0
+
+
+async def search_health() -> dict[str, str]:
+    global _expires, _health_cache
+    async with _health_lock:
+        if not _health_cache or time.monotonic() >= _expires:
+            try:
+                _health_cache = await check_index()
+            except Exception as exc:
+                logger.warning('Kontrola indeksu: %s', type(exc).__name__)
+                _health_cache = {'qdrant': 'unverified', 'coverage': 'unknown'}
+            _expires = time.monotonic() + 60
+        return _health_cache.copy()
+
+
+async def _semantic_scores(query: str, k: int, category: str, report: dict) -> dict[str, float]:
     global _qdrant_down_until
     if time.monotonic() < _qdrant_down_until:
+        report['semantic'] = 'cooldown'
         return {}
+    stage = 'embedding'
     try:
         query_filter = None
         if category:
             query_filter = Filter(must=[FieldCondition(key="category", match=MatchValue(value=category))])
         async with asyncio.timeout(2.5):
+            vector = await embed_text(query)
+            stage = 'qdrant'
             result = await _get_client().query_points(
                 collection_name=settings.qdrant_collection,
-                query=await embed_text(query),
+                query=vector,
                 limit=max(12, 3 * k),
                 query_filter=query_filter,
                 with_payload=["note_id"],
@@ -49,21 +96,26 @@ async def _semantic_scores(query: str, k: int, category: str) -> dict[str, float
             note_id = (point.payload or {}).get("note_id")
             if note_id:
                 scores[note_id] = max(scores.get(note_id, 0), point.score)
+        report.update(semantic='ok', candidates=bool(scores))
         return scores
     except Exception as exc:
+        report['semantic'] = stage + ('_timeout' if isinstance(exc, TimeoutError) else '_error')
         _qdrant_down_until = time.monotonic() + _QDRANT_DOWN_TTL_S
         logger.warning("Wyszukiwanie lokalne bez wektorów (%s)", type(exc).__name__)
         return {}
 
 
 async def retrieve_relevant_notes(
-    query: str, k: int = 4, category_filter: str = "", *, semantic: bool = True
+    query: str, k: int = 4, category_filter: str = "", *, semantic: bool = True,
+    report: dict | None = None,
 ) -> list[Document]:
     from backend.mcp.tools.notes_tool import _load_notes
 
     if not tokens(query):
         return []
-    scores = await _semantic_scores(query, k, category_filter) if semantic else {}
+    if report is None:
+        report = {}
+    scores = await _semantic_scores(query, k, category_filter, report) if semantic else {}
     # Indeks bywa niepełny po awarii lub nieaktualny po usunięciu notatki.
     matches = await asyncio.to_thread(lambda: rank_notes(_load_notes(), query, scores, category_filter, k))
     return [Document(page_content=n.get("content", ""), metadata=n) for n in matches]

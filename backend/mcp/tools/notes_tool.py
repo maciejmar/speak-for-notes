@@ -130,12 +130,14 @@ async def save_note(
 
 
 async def search_notes_semantic(
-    query: str, limit: int = 5, category: str = "", *, semantic: bool = True
+    query: str, limit: int = 5, category: str = "", *, semantic: bool = True,
+    report: dict | None = None,
 ) -> str:
     """Wyszukaj notatki po słowach kluczowych lub opisie, opcjonalnie w kategorii."""
     from backend.rag.retriever import retrieve_relevant_notes
 
-    docs = await retrieve_relevant_notes(query, k=limit, category_filter=category, semantic=semantic)
+    docs = await retrieve_relevant_notes(query, k=limit, category_filter=category,
+                                         semantic=semantic, report=report)
     if not docs:
         return "Nie znaleziono pasujących notatek."
     results = []

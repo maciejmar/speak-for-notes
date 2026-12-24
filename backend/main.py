@@ -265,8 +265,10 @@ async def api_search_notes(
     semantic: bool = Query(True, description="Dołącz wyniki wektorowe po zatwierdzeniu opisu"),
 ):
     """Wyszukiwanie tekstowe i semantyczne w aktualnych notatkach."""
-    result = await search_notes_semantic(query=q, limit=limit, category=category, semantic=semantic)
-    return {"query": q, "results": result}
+    report = {"semantic": "skipped"}
+    result = await search_notes_semantic(query=q, limit=limit, category=category,
+                                         semantic=semantic, report=report)
+    return {"query": q, "results": result, "search": report}
 
 
 @app.get("/api/calendar")
@@ -294,12 +296,11 @@ async def api_get_costs():
 
 @app.get("/health")
 async def health():
-    return {
-        "status": "ok",
-        "qdrant_host": settings.qdrant_host,
-        "qdrant_port": settings.qdrant_port,
-        "model": settings.claude_model,
-    }
+    from backend.rag.retriever import search_health
+
+    index = await search_health()
+    healthy = index['qdrant'] == 'ok' and index['coverage'] in ('complete', 'empty')
+    return {'status': 'ok' if healthy else 'degraded', **index}
 
 
 # ── Serwowanie Angular PWA (production build) ────────────────────────────────
