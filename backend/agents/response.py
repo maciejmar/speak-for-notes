@@ -129,6 +129,14 @@ def _calendar_overview(days_back: int = 7, max_upcoming: int = 15) -> str:
     return "\n".join(lines)
 
 
+_SEARCH = re.compile(
+    r"^(?:powiedz[,.:]?\s+)?(?:prosz[ęe]\s+)?"
+    r"(?:(?:wyszukaj|szukaj|znajd[źz])\b(?:\s+mi)?(?:\s+(?:w\s+)?notatk\w*)?"
+    r"|poka[żz]\s+(?:mi\s+)?(?:moje\s+)?notatk\w*)"
+    r"(?:\s+(?:o|na temat|dotycz[ąa]ce)\b)?[\s,:-]*(.*)$", re.IGNORECASE,
+)
+
+
 _NAV_RE = re.compile(
     r"\b(poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])\w*\b.*?"
     r"\b(kalendarz|notat|koszt)\w*[.?!\s]*$",
@@ -172,6 +180,12 @@ async def generate_response(state: NotebookState) -> dict:
 
     if not state.transcription:
         return _turn(state, "Nie usłyszałem, powtórz proszę.")
+
+    search = _SEARCH.match(state.transcription.strip())
+    if search and state.wake_word_type == "respond":
+        query = search.group(1).rstrip(".?! ")
+        answer = "Szukam w notatkach." if query else "Otwieram notatki."
+        return _turn(state, answer, open_view="notes", search_query=query)
 
     nav = _navigation(state.transcription)
     if nav and state.wake_word_type != "save":

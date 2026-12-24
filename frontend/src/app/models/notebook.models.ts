@@ -29,6 +29,7 @@ export interface WsResult {
   enrichment?: string;
   awaiting_reply?: boolean; // agent zadał pytanie – nasłuchuj odpowiedzi bez hasła
   open_view?: 'calendar' | 'notes' | 'costs' | null; // przełącz zakładkę
+  search_query?: string | null;
   changed?: Array<'notes' | 'calendar' | 'costs'>; // widoki do odświeżenia
   audio?: string; // base64 MP3
   error?: string;

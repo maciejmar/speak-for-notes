@@ -33,6 +33,10 @@ h1 span { font-weight: 400; }
   margin-top: 26px;
 }
 .conversation-panel, .side-panel { min-width: 0; background: var(--panel); box-shadow: var(--depth); border-radius: 24px; }
+.side-panel.voice-target {
+  min-height: calc(100dvh - var(--safe-top) - 36px);
+  scroll-margin-top: var(--safe-top);
+}
 .conversation-panel { grid-area: 1/2; padding: 18px; }
 .panel-header { font-weight: 700; font-size: 19px; letter-spacing: -.015em; }
 .panel-header > mat-icon { color: var(--blue); }

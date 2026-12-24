@@ -1,5 +1,6 @@
 import {
   Component,
+  ElementRef,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -91,7 +92,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
             <p>Transkrypcja: {{ latency.audio }} s<br>Analiza i operacje: {{ latency.work }} s<br>Lektor: {{ latency.speech }} s<br>Przesył i pozostałe: {{ latency.rest }} s</p>
           </details>
         </div>
-        <div class="side-panel">
+        <div class="side-panel" #viewPanel>
           <mat-tab-group
           [(selectedIndex)]="activeTab"
           mat-stretch-tabs="true"
@@ -129,6 +130,8 @@ import { AppStatus, WsResult } from './models/notebook.models';
   styleUrls: ['./app.component.scss'],
 })
 export class AppComponent implements OnInit, OnDestroy {
+  @ViewChild('viewPanel') viewPanel!: ElementRef<HTMLElement>;
+  private scrollFrame = 0;
   @ViewChild('recorder') recorderRef!: VoiceRecorderComponent;
   @ViewChild('notesList') notesListRef!: NotesListComponent;
   @ViewChild('calendarView') calendarRef!: CalendarViewComponent;
@@ -287,6 +290,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
       // Agent może przełączyć zakładkę („pokaż mi kalendarz”)
       if (msg.open_view) this.openView(msg.open_view);
+      if (msg.open_view === 'notes' && msg.search_query != null) {
+        this.notesListRef.searchAll(msg.search_query);
+      }
 
       this.clearProcessingTimeout();
       this.setStatus('idle');
@@ -306,7 +312,15 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private openView(view: NavView): void {
     const tabs: Record<NavView, number> = { notes: 0, calendar: 1, costs: 2 };
-    if (view in tabs) this.activeTab = tabs[view];
+    if (!(view in tabs)) return;
+    this.activeTab = tabs[view];
+    // Przewiń również wtedy, gdy żądana zakładka już była aktywna.
+    cancelAnimationFrame(this.scrollFrame);
+    this.scrollFrame = requestAnimationFrame(() => {
+      const panel = this.viewPanel.nativeElement;
+      panel.classList.add('voice-target');
+      panel.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
   }
 
   private refreshViews(changed: string[]): void {
@@ -343,6 +357,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    cancelAnimationFrame(this.scrollFrame);
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     this.keepAwake = false;
     void this.syncWake();

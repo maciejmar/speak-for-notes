@@ -27,6 +27,7 @@ class NotebookState(BaseModel):
     awaiting_reply: bool = False
     # Zakładka, którą frontend ma otworzyć („pokaż mi kalendarz”)
     open_view: Optional[Literal["calendar", "notes", "costs"]] = None
+    search_query: Optional[str] = None
     # Co się zmieniło w danych – frontend odświeży tylko te widoki
     changed: list[str] = []
 

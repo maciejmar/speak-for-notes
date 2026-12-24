@@ -186,6 +186,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     "enrichment": fs.get("enrichment"),
                     "awaiting_reply": bool(fs.get("awaiting_reply")),
                     "open_view": fs.get("open_view"),
+                    "search_query": fs.get("search_query"),
                     "changed": _changed_views(fs),
                     "audio": base64.b64encode(tts_audio).decode() if tts_audio else None,
                     "error": fs.get("error"),

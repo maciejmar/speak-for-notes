@@ -252,13 +252,30 @@ export class VoiceService implements OnDestroy {
   private _checkForWakeWord(transcript: string, isFinal = false): void {
     if (this.isRecording$.value || this.recordingPending) return;
 
+    // Nie przełączaj na MediaRecorder w połowie zdania „Notatnik, powiedz, pokaż…”.
+    // Samo zakończone „powiedz” nadal rozpoczyna nagrywanie po pauzie.
+    const prefix = /notatniku?[,.:]?\s+powiedz\b[\s,.:?!-]*/.exec(transcript);
+    if (prefix) {
+      if (!isFinal) return;
+      const command = transcript.slice(prefix.index + prefix[0].length).trim();
+      if (!command) {
+        this._beginCapture('respond');
+        return;
+      }
+      if (!/^(?:znajd[źz]|wyszukaj|szukaj|poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])(?:\s|$)/.test(command)) {
+        this.sendRecognizedCommand(command);
+        return;
+      }
+      transcript = `notatnik ${command}`;
+    }
+
     // 1. Nawigacja: „Notatnik, pokaż kalendarz”, „Notatnik, przejdź do kosztów”
     // Nie ucinaj dopowiedzenia „o …” po częściowym wyniku „pokaż notatki”.
-    const search = /notatniku?,?\s+(?:znajd[źz]|wyszukaj|szukaj)\s+(.*)/.exec(transcript);
+    const search = /notatniku?,?\s+(?:znajd[źz]|wyszukaj|szukaj)(?:\s+(.*))?$/.exec(transcript);
     const nav = this.NAV_VERB_RE.exec(transcript);
     if (search || (nav && nav[1].startsWith('poka') && /notatk/.test(transcript.slice(nav.index + nav[0].length)))) {
       if (!isFinal) return;
-      const rest = search ? search[1] : transcript.slice(nav!.index + nav![0].length);
+      const rest = search ? (search[1] ?? '') : transcript.slice(nav!.index + nav![0].length);
       const query = rest.trim().replace(/^(?:mi\s+)?(?:moje\s+)?(?:w\s+)?notatk\S*\s*/i, '')
         .replace(/^(?:o|na temat|dotycz[ąa]ce)\s+/i, '').replace(/[.?!]+$/, '').trim();
       this._stopRecognition();
@@ -282,10 +299,7 @@ export class VoiceService implements OnDestroy {
       // nagranie zaczęłoby się dopiero po tym, jak użytkownik już to powiedział.
       if (isFinal) {
         const command = transcript.slice(nav.index).trim();
-        this._stopRecognition();
-        this.paused = true;
-        this.statusMsg$.next('Przetwarzam...');
-        this.voiceEvent$.next({ wakeWord: 'respond', text: command });
+        this.sendRecognizedCommand(command);
       }
       return;
     }
@@ -297,6 +311,13 @@ export class VoiceService implements OnDestroy {
         ? 'respond'
         : null;
     if (type) this._beginCapture(type);
+  }
+
+  private sendRecognizedCommand(text: string): void {
+    this._stopRecognition();
+    this.paused = true;
+    this.statusMsg$.next('Przetwarzam...');
+    this.voiceEvent$.next({ wakeWord: 'respond', text });
   }
 
   private _beginCapture(type: WakeWordType): void {
