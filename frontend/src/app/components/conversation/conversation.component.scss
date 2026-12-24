@@ -74,7 +74,8 @@
 
   .bubble-content {
     align-items: flex-end;
-    background: rgba(92, 92, 204, 0.12);
+    background: var(--tile);
+    box-shadow: var(--lift);
     border: 1px solid rgba(92, 92, 204, 0.25);
     border-radius: 16px 4px 16px 16px;
     padding: 10px 14px;
@@ -90,7 +91,8 @@
   }
 
   .bubble-content {
-    background: #f39d9f25;
+    background: var(--blush);
+    box-shadow: var(--lift);
     border: 1px solid #f39d9f55;
     border-radius: 4px 16px 16px 16px;
     padding: 10px 14px;

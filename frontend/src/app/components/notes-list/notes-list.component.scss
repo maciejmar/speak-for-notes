@@ -58,9 +58,9 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 12px;
   .section-header { grid-column: 1 / -1; }
-  .note-card { background: var(--paper); border: none; }
-  .note-card:nth-child(3n) { background: #fa79231a; }
-  .note-card:nth-child(4n) { background: #f39d9f30; }
+  .note-card { background: var(--tile); border: none; }
+  .note-card:nth-child(3n) { background: var(--warm); }
+  .note-card:nth-child(4n) { background: var(--blush); }
 }
 
 .section-header {

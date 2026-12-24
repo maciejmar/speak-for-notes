@@ -23,12 +23,10 @@ body .app-shell :is(input, select, button, .mat-mdc-card, .mdc-floating-label, .
 
 html,
 body.mat-app-background {
-  height: 100%;
-  /* Używaj 100svh zamiast 100vh na mobile (dynamic viewport, uwzględnia pasek przeglądarki) */
-  height: 100svh;
+  min-height: 100svh;
   margin: 0;
   font-family: var(--font);
-  background: var(--paper);
+  background: var(--page);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   /* Zapobiegaj nadmiernemu scrollowaniu na iOS (rubber-band effect) */
@@ -50,6 +48,15 @@ body.mat-app-background {
   --royal: #2B42EA;
   --surface: white;
   --paper: #f3f3fb;
+  --page: radial-gradient(ellipse at 95% 0%, #ffc7bd77, transparent 54%),
+    linear-gradient(135deg, #e0e5ff, #f8f6ff 49%, #efe6ff);
+  --panel: linear-gradient(140deg, #fff 12%, #f6f6ff 65%, #efecff);
+  --tile: linear-gradient(122deg, #e6eaff, #f5f2ff 70%, #fcebf7);
+  --warm: linear-gradient(125deg, #ffe2cc, #fff5ec 68%, #ffe6e3);
+  --blush: linear-gradient(135deg, #ffdee3, #fff2f3 60%, #ece5ff);
+  --depth: 0 16px 36px -16px #23256d40, 0 3px 8px #2226690c;
+  --lift: 0 6px 13px -6px #22266938, inset 0 1px 0 #ffffff66;
+  --icon-shade: #22266942;
   --line: #22266920;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -67,6 +74,15 @@ body.mat-app-background {
 html.dark {
   color-scheme: dark;
   --paper: #101233;
+  --page: radial-gradient(ellipse at 95% 0%, #883f7347, transparent 55%),
+    linear-gradient(135deg, #101233, #171943 48%, #0c0e28);
+  --panel: linear-gradient(135deg, #272b64, #191c47 74%, #201c47);
+  --tile: linear-gradient(125deg, #303778, #222659 65%, #352858);
+  --warm: linear-gradient(125deg, #553042, #39263e 70%, #302346);
+  --blush: linear-gradient(135deg, #512d52, #372450 62%, #2d285c);
+  --depth: 0 15px 34px -10px #05051caa, inset 0 1px 0 #ffffff17;
+  --lift: 0 6px 14px -6px #04051999, inset 0 1px 0 #ffffff14;
+  --icon-shade: #04051bb3;
   --surface: #1b1e50;
   --line: #5559ac99;
   body.mat-app-background { color: #f3f3fb; }
@@ -99,11 +115,12 @@ html.dark {
 
 body { scrollbar-color: var(--iris) var(--paper); }
 .app-shell {
+  mat-icon, .mark { filter: drop-shadow(0 2px 2px var(--icon-shade)); }
   .mat-mdc-card {
-    background: var(--surface);
+    background: var(--tile);
     color: var(--ink);
     border: 1px solid var(--line);
-    box-shadow: none;
+    box-shadow: var(--lift);
     border-radius: 16px;
     overflow-wrap: anywhere;
   }

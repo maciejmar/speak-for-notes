@@ -5,8 +5,8 @@
 }
 .masthead, .panel-header, .mark { display: flex; align-items: center; gap: 10px; }
 .masthead { min-height: 84px; }
-.masthead .wake[aria-pressed="true"] { color: var(--blue); background: var(--surface); }
-.masthead .theme-toggle { background: var(--surface); color: var(--ink); }
+.masthead .wake[aria-pressed="true"] { color: var(--blue); background: var(--panel); box-shadow: var(--lift); }
+.masthead .theme-toggle { background: var(--panel); box-shadow: var(--lift); color: var(--ink); }
 @media (max-width: 400px) {
   .masthead { gap: 6px; }
   h1 span { display: none; }
@@ -32,15 +32,15 @@ h1 span { font-weight: 400; }
   gap: 28px;
   margin-top: 26px;
 }
-.conversation-panel, .side-panel { min-width: 0; background: var(--surface); border-radius: 24px; }
+.conversation-panel, .side-panel { min-width: 0; background: var(--panel); box-shadow: var(--depth); border-radius: 24px; }
 .conversation-panel { grid-area: 1/2; padding: 18px; }
 .panel-header { font-weight: 700; font-size: 19px; letter-spacing: -.015em; }
 .panel-header > mat-icon { color: var(--blue); }
 .hint, details { font-size: 14px; }
 summary { padding: 14px 0; cursor: pointer; font-weight: 600; }
 details p { line-height: 1.8; margin: 0; }
-.examples p { padding: 16px; background: var(--paper); border-radius: 18px 18px 18px 3px; margin: 10px 0; font-size: 14px; line-height: 1.6; }
-.examples p:last-child { background: #f39d9f38; }
+.examples p { padding: 16px; background: var(--tile); box-shadow: var(--lift); border-radius: 18px 18px 18px 3px; margin: 10px 0; font-size: 14px; line-height: 1.6; }
+.examples p:last-child { background: var(--blush); }
 b { display: block; }
 app-conversation { display: block; }
 .side-tabs {
@@ -49,12 +49,12 @@ app-conversation { display: block; }
     min-width: 0; padding-inline: 5px; border-radius: 16px;
     --mdc-tab-indicator-active-indicator-height: 0;
     .tab-label, mat-icon { color: var(--ink); }
-    &.mdc-tab--active { background: var(--royal); .tab-label, mat-icon { color: white; } }
+    &.mdc-tab--active { background: linear-gradient(120deg, var(--royal), #4946b1); .tab-label, mat-icon { color: white; } }
   }
 }
 .tab-label { font: 600 17px var(--font); margin-left: 8px; }
 .processing {
-  margin-top: 14px; border-left: 6px solid var(--citrus); padding: 18px; background: var(--surface); border-radius: 12px;
+  margin-top: 14px; border-left: 6px solid var(--citrus); padding: 18px; background: var(--panel); box-shadow: var(--lift); border-radius: 12px;
   p { line-height: 1.6; margin-bottom: 0; overflow-wrap: anywhere; max-height: 38dvh; overflow: auto; }
 }
 @media (max-width: 880px) {

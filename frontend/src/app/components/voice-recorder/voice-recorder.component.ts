@@ -22,13 +22,28 @@ import { VoiceService } from '../../services/voice.service';
       <canvas [dotWave]="isListening || isRecording" aria-hidden="true"></canvas>
       <div class="art" aria-hidden="true">
         <svg viewBox="0 0 420 268" fill="none">
-          <circle cx="221" cy="134" r="111" fill="var(--citrus)"/>
-          <circle cx="221" cy="134" r="95" fill="var(--ink)"/>
+          <defs>
+            <linearGradient id="halo" x2="80%" y2="100%">
+              <stop stop-color="#ffdeab"/><stop offset=".41" stop-color="#fa7923"/>
+              <stop offset=".76" stop-color="#f39d9f"/><stop offset="1" stop-color="#8672ff"/>
+            </linearGradient>
+            <radialGradient id="well" cx="45%" cy="30%" r="72%">
+              <stop stop-color="#303680"/><stop offset="1" stop-color="#0c0c2b"/>
+            </radialGradient>
+          </defs>
+          <circle cx="221" cy="134" r="122" fill="url(#halo)"/>
+          <circle cx="221" cy="134" r="111" fill="url(#well)"/>
         </svg>
         <div class="studio" *ngIf="isListening || isRecording">
           <div class="portrait" [class.paused]="status === 'processing'"></div>
         </div>
-        <svg *ngIf="!isListening && !isRecording" class="idle" viewBox="0 0 420 268" stroke="white" stroke-width="8" fill="none" stroke-linecap="round">
+        <svg *ngIf="!isListening && !isRecording" class="idle" viewBox="0 0 420 268" stroke="url(#capsule)" stroke-width="8" fill="none" stroke-linecap="round">
+          <defs>
+            <linearGradient id="capsule" gradientUnits="userSpaceOnUse" x1="189" y1="74" x2="241" y2="195">
+              <stop stop-color="white"/><stop offset=".35" stop-color="#ffe0ac"/>
+              <stop offset=".68" stop-color="#f39d9f"/><stop offset="1" stop-color="#b5baff"/>
+            </linearGradient>
+          </defs>
           <rect x="196" y="72" width="50" height="88" rx="25"/>
           <path d="M177 134a44 44 0 0 0 88 0m-44 44v20m-24 0h48m-49-91h14m-14 17h14"/>
         </svg>

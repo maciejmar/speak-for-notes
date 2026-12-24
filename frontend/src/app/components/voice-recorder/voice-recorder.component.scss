@@ -3,7 +3,9 @@
   grid-template-columns: minmax(0, 1fr) 42%;
   align-items: center;
   position: relative;
-  background: linear-gradient(110deg, var(--ink) 0%, var(--blue) 96%);
+  background: radial-gradient(ellipse at 87% 110%, #f39d9f69, transparent 48%),
+    linear-gradient(119deg, #171946, var(--ink) 30%, var(--blue) 78%, #5559ac);
+  box-shadow: var(--depth), inset 0 1px 1px #ffffff42;
   border-radius: 30px;
   overflow: hidden;
   color: white;
@@ -13,6 +15,15 @@
   position: relative;
   aspect-ratio: 420 / 268;
   width: 100%;
+  &::before {
+    content: '';
+    position: absolute;
+    width: 58%; aspect-ratio: 1;
+    top: 4.5%; left: 23.6%;
+    border-radius: 50%;
+    box-shadow: 0 11px 24px #08093373;
+  }
+  .idle { filter: drop-shadow(0 5px 4px #070921bb); }
   svg { position: absolute; inset: 0; width: 100%; }
 }
 canvas {
@@ -23,7 +34,7 @@ canvas {
   pointer-events: none;
   mask-image: linear-gradient(90deg, #0003 10%, black 65%);
 }
-.studio { width: 39%; aspect-ratio: 86/64; left: 33%; top: 26%; }
+.studio { width: 43%; aspect-ratio: 86/64; left: 31%; top: 25%; }
 .controls { position: relative; padding: clamp(22px, 3.4vw, 58px); }
 h2 { font-size: clamp(36px, 5vw, 78px); line-height: 1.1; letter-spacing: -.025em; margin: 0; }
 p { font-size: 15px; line-height: 1.5; margin-bottom: 0; }
@@ -32,7 +43,13 @@ p { font-size: 15px; line-height: 1.5; margin-bottom: 0; }
 button {
   font: 700 18px var(--font);
   border-radius: 40px;
-  background: var(--citrus);
+  background: linear-gradient(125deg, #ffdbab, #ff934a 58%, var(--rose));
+  box-shadow: 0 6px 16px #0f103c70, inset 0 1px 1px #fff9;
+  mat-icon {
+    background: linear-gradient(155deg, var(--blue), #100f39 80%);
+    background-clip: text;
+    color: transparent;
+  }
   color: var(--ink);
   padding: 15px 24px;
   border: none;

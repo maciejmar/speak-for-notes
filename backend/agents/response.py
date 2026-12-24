@@ -257,7 +257,10 @@ async def text_to_speech(state: NotebookState) -> dict:
     Wejście:  state.response_text
     Wyjście:  state.tts_audio (bytes MP3)
     """
+    # Potwierdzenie z ID i kategorią pozostaje w historii, nie w nagraniu.
     text = state.response_text
+    if state.intent == "save_note" and state.saved_id is not None and not state.error:
+        text = state.note_content or state.transcription
     if not text or not state.speak:
         return {}
 
