@@ -11,11 +11,11 @@
   gap: 8px;
   font-size: 1rem;
   font-weight: 600;
-  color: #ce93d8;
+  color: var(--iris);
   padding-bottom: 4px;
   border-bottom: 1px solid rgba(206, 147, 216, 0.2);
 
-  mat-icon { color: #ce93d8; }
+  mat-icon { color: var(--iris); }
 }
 
 .spinner-wrap {
@@ -29,7 +29,7 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  color: #555580;
+  color: var(--iris);
   padding: 32px 16px;
   text-align: center;
 
@@ -38,7 +38,7 @@
 }
 
 .event-card {
-  border-left: 3px solid #ce93d8 !important;
+  border-left: 3px solid var(--iris) !important;
   border-radius: 8px !important;
 
   mat-card-content { padding: 12px !important; }
@@ -64,13 +64,13 @@
 .event-day {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #ce93d8;
+  color: var(--iris);
   line-height: 1;
 }
 
 .event-month {
   font-size: 0.65rem;
-  color: #9090b8;
+  color: var(--ink);
   letter-spacing: 1px;
 }
 
@@ -85,7 +85,7 @@
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
-  color: #e0e0f0;
+  color: var(--ink);
 }
 
 .event-time,
@@ -95,7 +95,7 @@
   gap: 4px;
   margin: 0;
   font-size: 0.8rem;
-  color: #9090b8;
+  color: var(--ink);
 
   mat-icon { font-size: 14px; }
 }
@@ -103,7 +103,7 @@
 .event-desc {
   margin: 4px 0 0;
   font-size: 0.8rem;
-  color: #7070a0;
+  color: var(--iris);
   font-style: italic;
 }
 
@@ -111,7 +111,7 @@
   display: flex;
   justify-content: space-between;
   font-size: 0.7rem;
-  color: #444465;
+  color: var(--iris);
   margin-top: 8px;
   padding-top: 6px;
   border-top: 1px solid rgba(255,255,255,0.04);
@@ -124,7 +124,7 @@
   flex-wrap: wrap;
   font-size: 0.8rem;
   ::ng-deep .mat-button-toggle-label-content { padding-inline: 8px; font-size: 13px; }
-  .mat-button-toggle-checked { background: #223b38; color: var(--mint); }
+  .mat-button-toggle-checked { background: var(--paper); color: var(--blue); }
 }
 
 .day-group {
@@ -144,13 +144,13 @@
 
   &.today .event-date-block {
     background: rgba(206, 147, 216, 0.25);
-    border-color: #ce93d8;
+    border-color: var(--iris);
   }
 }
 
 .day-label {
   font-size: 0.85rem;
-  color: #9090b8;
+  color: var(--ink);
   text-transform: capitalize;
 }
 
@@ -170,7 +170,7 @@
   align-items: center;
   gap: 2px;
   margin-left: auto;
-  color: #9090b8;
+  color: var(--ink);
 
   mat-icon { font-size: 14px; width: 14px; height: 14px; }
 }

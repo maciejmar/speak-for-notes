@@ -10,8 +10,8 @@ body.mat-app-background {
   height: 100svh;
   margin: 0;
   font-family: 'Inter', 'Roboto', sans-serif;
-  background: #0c1115;
-  color: #e8e8f0;
+  background: var(--paper);
+  color: var(--ink);
   -webkit-font-smoothing: antialiased;
   /* Zapobiegaj nadmiernemu scrollowaniu na iOS (rubber-band effect) */
   overscroll-behavior: none;
@@ -19,10 +19,17 @@ body.mat-app-background {
 
 /* ── PWA: Safe area (iPhone notch / Dynamic Island / home indicator) ── */
 :root {
-  color-scheme: dark;
-  --mint: #86ead2;
-  --panel: #151d22;
-  --line: #2b383e;
+  /* Figma · Amethyst Citrus Bloom */
+  color-scheme: light;
+  --ink: #222669;
+  --blue: #2B42EA;
+  --citrus: #FA7923;
+  --ember: #D44321;
+  --iris: #5559AC;
+  --sand: #D4ACA2;
+  --rose: #F39D9F;
+  --paper: #f3f3fb;
+  --line: #22266920;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -36,40 +43,23 @@ body.mat-app-background {
   }
 }
 
-/* ── Scrollbar ── */
-::-webkit-scrollbar {
-  width: 6px;
-}
-::-webkit-scrollbar-track {
-  background: var(--panel);
-}
-::-webkit-scrollbar-thumb {
-  background: #44545c;
-  border-radius: 3px;
-}
-
-/* ── Material overrides ── */
-.mat-mdc-card {
-  background: #1e292f !important;
-  border: 1px solid #304047 !important;
-  overflow-wrap: anywhere;
-  box-shadow: none !important;
-}
-
-.app-shell :is(.empty-state, .empty-cat, .section-label, .note-footer, .count-badge,
-  .section-header, .recent-meta, .note-enrichment, .agent-calls, .event-footer) { color: #adc0c6 !important; }
-.app-shell .bubble-content { min-width: 0; overflow-wrap: anywhere; }
-.app-shell .calendar-wrap, .app-shell .cost-wrap, .app-shell .notes-wrap {
-  max-width: 960px;
-  margin: auto;
-  padding: clamp(12px, 2vw, 30px);
-}
-.app-shell .cal-header, .app-shell .cost-header { padding-bottom: 16px; border-color: var(--line); }
-.app-shell .mat-mdc-card { border-radius: 14px !important; }
-.app-shell .mat-mdc-card-content { padding: 16px !important; }
-
-.mat-mdc-chip {
-  cursor: pointer;
+body { scrollbar-color: var(--iris) var(--paper); }
+.app-shell {
+  .mat-mdc-card {
+    background: white;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: none;
+    border-radius: 16px;
+    overflow-wrap: anywhere;
+  }
+  .calendar-wrap, .cost-wrap, .notes-wrap { padding: clamp(12px, 2vw, 26px); }
+  .mat-mdc-card-content { padding: 18px; }
+  .mat-mdc-progress-spinner { --mdc-circular-progress-active-indicator-color: var(--blue); }
+  .agent-row, .recent-row { flex-wrap: wrap; gap: 6px; }
+  .bubble-content { min-width: 0; overflow-wrap: anywhere; }
+  .mat-mdc-icon-button { color: var(--ink); }
+  button:focus-visible { outline: 3px solid var(--citrus); outline-offset: 2px; }
 }
 
 /* ── Animations ── */

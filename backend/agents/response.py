@@ -5,6 +5,7 @@ Dla intent=respond:   RAG → Claude → TTS
 Dla save/calendar:    potwierdzenie z TTS
 """
 
+import asyncio
 import io
 import json
 import re
@@ -257,13 +258,13 @@ async def text_to_speech(state: NotebookState) -> dict:
     Wyjście:  state.tts_audio (bytes MP3)
     """
     text = state.response_text
-    if not text:
+    if not text or not state.speak:
         return {}
 
     try:
-        tts = gTTS(text=text, lang="pl", slow=False)
+        tts = gTTS(text=text, lang="pl", slow=False, timeout=12)
         buffer = io.BytesIO()
-        tts.write_to_fp(buffer)
+        await asyncio.to_thread(tts.write_to_fp, buffer)
         buffer.seek(0)
         return {"tts_audio": buffer.read()}
 

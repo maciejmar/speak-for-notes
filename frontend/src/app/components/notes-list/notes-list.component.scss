@@ -8,10 +8,10 @@
 .search-field {
   width: 100%;
   ::ng-deep .mat-mdc-text-field-wrapper {
-    background: #10181d;
+    background: var(--paper);
     --mdc-outlined-text-field-container-shape: 14px;
-    --mdc-outlined-text-field-outline-color: #3a494e;
-    --mdc-outlined-text-field-focus-outline-color: var(--mint);
+    --mdc-outlined-text-field-outline-color: var(--sand);
+    --mdc-outlined-text-field-focus-outline-color: var(--blue);
   }
 }
 
@@ -23,7 +23,7 @@
   mat-chip {
     background: rgba(255, 255, 255, 0.05) !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
-    color: #9090b8 !important;
+    color: var(--ink) !important;
     font-size: 0.8rem;
     cursor: pointer;
     transition: all 0.2s;
@@ -31,9 +31,9 @@
     mat-icon { font-size: 16px !important; width: 16px; height: 16px; vertical-align: middle; margin-right: 4px; }
 
     &.active-chip {
-      background: #223b38 !important;
-      border-color: var(--mint) !important;
-      --mdc-chip-label-text-color: var(--mint);
+      background: var(--paper) !important;
+      border-color: var(--blue) !important;
+      --mdc-chip-label-text-color: var(--blue);
     }
   }
 }
@@ -54,9 +54,13 @@
 
 .category-section {
   margin-bottom: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 12px;
+  .section-header { grid-column: 1 / -1; }
+  .note-card { background: var(--paper); border: none; }
+  .note-card:nth-child(3n) { background: #fa79231a; }
+  .note-card:nth-child(4n) { background: #f39d9f30; }
 }
 
 .section-header {
@@ -65,7 +69,7 @@
   gap: 8px;
   font-size: 0.85rem;
   font-weight: 600;
-  color: #9090b8;
+  color: var(--ink);
   padding: 4px 0;
 
   button { margin-left: auto; }
@@ -77,12 +81,12 @@
   border-radius: 10px;
   padding: 2px 8px;
   font-size: 0.75rem;
-  color: #666690;
+  color: var(--iris);
 }
 
 .empty-cat {
   font-size: 0.8rem;
-  color: #444465;
+  color: var(--iris);
   padding: 32px 12px;
   line-height: 1.7;
   text-align: center;
@@ -96,25 +100,25 @@
   margin: 0 0 6px;
   font-size: 0.95rem;
   line-height: 1.5;
-  color: #e0e0f0;
+  color: var(--ink);
 }
 
 .note-enrichment {
   display: flex;
   gap: 6px;
   font-size: 0.78rem;
-  color: #7788aa;
+  color: var(--iris);
   font-style: italic;
   margin: 6px 0;
 
-  mat-icon { font-size: 14px; color: #ffcc80; flex-shrink: 0; }
+  mat-icon { font-size: 14px; color: var(--ember); flex-shrink: 0; }
 }
 
 .note-footer {
   display: flex;
   justify-content: space-between;
   font-size: 0.7rem;
-  color: #444465;
+  color: var(--iris);
   margin-top: 8px;
 }
 
@@ -135,7 +139,8 @@
 
 .rag-results {
   font-size: 0.85rem;
-  color: #c8c8e0;
+  color: var(--iris);
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   font-family: 'Inter', sans-serif;
   margin: 8px 0 0;

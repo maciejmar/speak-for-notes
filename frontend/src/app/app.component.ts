@@ -47,16 +47,16 @@ import { AppStatus, WsResult } from './models/notebook.models';
 
     <div class="app-shell">
       <header class="masthead">
-        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-          <path d="M3 16v5m6-11v16m6-22v28m6-20v12m6-16v19m6-12v6" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
-        </svg>
-        <h1>Notatnik <span>głosowy</span></h1>
+        <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <h1>Notatnik<span> głosowy</span></h1>
         <span class="connection" [class.online]="connected">{{ connected ? 'Połączono' : 'Łączenie…' }}</span>
       </header>
-      <!-- Lewa kolumna: mikrofon + rozmowa -->
-      <div class="main-panel">
-        <app-voice-recorder #recorder></app-voice-recorder>
-
+      <app-voice-recorder #recorder></app-voice-recorder>
+      <section class="processing" role="status" *ngIf="status === 'processing'">
+        <strong>{{ processingMsg }}</strong>
+        <p *ngIf="preview">{{ preview }}</p>
+      </section>
+      <div class="workspace">
         <div class="conversation-panel">
           <div class="panel-header">
             <mat-icon>forum</mat-icon>
@@ -71,13 +71,19 @@ import { AppStatus, WsResult } from './models/notebook.models';
               <mat-icon>refresh</mat-icon>
             </button>
           </div>
-          <app-conversation [entries]="entries"></app-conversation>
+          <app-conversation *ngIf="entries.length" [entries]="entries"></app-conversation>
+          <p class="hint" *ngIf="!entries.length">Po włączeniu mikrofonu powiedz:</p>
+          <div *ngIf="!entries.length" class="examples">
+            <p><b>„Notatnik, zapisz”</b>Spotkanie w piątek o 12:00.</p>
+            <p><b>„Notatnik, powiedz”</b>Co mam w kalendarzu?</p>
+          </div>
+          <details *ngIf="latency">
+            <summary>Czas odpowiedzi · {{ latency.total }} s</summary>
+            <p>Transkrypcja: {{ latency.audio }} s<br>Analiza i operacje: {{ latency.work }} s<br>Lektor: {{ latency.speech }} s<br>Przesył i pozostałe: {{ latency.rest }} s</p>
+          </details>
         </div>
-      </div>
-
-      <!-- Prawa kolumna: notatki + kalendarz -->
-      <div class="side-panel">
-        <mat-tab-group
+        <div class="side-panel">
+          <mat-tab-group
           [(selectedIndex)]="activeTab"
           mat-stretch-tabs="true"
           animationDuration="200ms"
@@ -107,15 +113,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
             <app-cost-view #costView></app-cost-view>
           </mat-tab>
         </mat-tab-group>
-      </div>
-    </div>
-
-    <!-- Status overlay (przetwarzanie) -->
-    <div class="processing-overlay" role="status" *ngIf="status === 'processing'">
-      <div class="processing-inner">
-        <p *ngIf="preview">{{ preview }}</p>
-        <div class="spinner-ring"></div>
-        <span>{{ processingMsg }}</span>
+        </div>
       </div>
     </div>
   `,
@@ -130,6 +128,8 @@ export class AppComponent implements OnInit, OnDestroy {
   entries: ConversationEntry[] = [];
   connected = false;
   preview = '';
+  latency?: { total: string; audio: string; work: string; speech: string; rest: string };
+  private started = 0;
   status: AppStatus = 'idle';
   processingMsg = 'Przetwarzam...';
   activeTab = 0; // 0 – notatki, 1 – kalendarz, 2 – koszty
@@ -169,6 +169,7 @@ export class AppComponent implements OnInit, OnDestroy {
     // Obsługuj zdarzenia głosowe
     this.subs.add(
       this.voice.voiceEvent.subscribe(async ({ wakeWord, audioBlob, text }) => {
+        this.started = performance.now();
         this.setStatus('processing', text ? 'Przetwarzam polecenie...' : 'Transkrybuję nagranie...');
         // Zabezpieczenie: backend ma limit 60 s – po 90 s bez odpowiedzi odblokuj UI
         this.clearProcessingTimeout();
@@ -177,8 +178,8 @@ export class AppComponent implements OnInit, OnDestroy {
           this.finishProcessing();
         }, 90_000);
         try {
-          if (text) this.ws.sendText(text, wakeWord);
-          else if (audioBlob) await this.ws.sendAudio(audioBlob, wakeWord);
+          if (text) this.ws.sendText(text, wakeWord, this.recorderRef.speak);
+          else if (audioBlob) await this.ws.sendAudio(audioBlob, wakeWord, this.recorderRef.speak);
         } catch {
           this.snack.open('Błąd wysyłania audio.', 'OK', { duration: 3000 });
           this.finishProcessing();
@@ -201,6 +202,15 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     if (msg.type === 'result') {
+      if (msg.timings) {
+        const total = performance.now() - this.started;
+        const audio = msg.timings['transcribe_audio'] ?? 0;
+        const speech = msg.timings['text_to_speech'] ?? 0;
+        const server = Object.values(msg.timings).reduce((a, b) => a + b, 0);
+        const seconds = (ms: number) => (Math.max(0, ms) / 1000).toFixed(2).replace('.', ',');
+        this.latency = { total: seconds(total), audio: seconds(audio), work: seconds(server - audio - speech),
+          speech: seconds(speech), rest: seconds(total - server) };
+      }
       this.entries = [
         ...this.entries,
         { timestamp: new Date(), result: msg },
@@ -255,6 +265,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   resetConversation(): void {
     this.ws.resetConversation();
+    this.latency = undefined;
     this.entries = [];
   }
 

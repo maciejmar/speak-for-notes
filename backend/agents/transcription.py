@@ -17,6 +17,16 @@ _STRIP_WAKE_PATTERN = re.compile(
 )
 
 
+_client: AsyncOpenAI | None = None
+
+
+async def close_transcriber() -> None:
+    global _client
+    if _client is not None:
+        await _client.close()
+        _client = None
+
+
 async def transcribe_audio(state: NotebookState) -> dict:
     """
     Węzeł LangGraph: transkrybuj audio za pomocą Whisper API.
@@ -34,12 +44,14 @@ async def transcribe_audio(state: NotebookState) -> dict:
         return {"error": "Brak danych audio do transkrypcji."}
 
     try:
-        client = AsyncOpenAI(api_key=settings.openai_api_key, timeout=30.0)
+        global _client
+        if _client is None:
+            _client = AsyncOpenAI(api_key=settings.openai_api_key, timeout=30.0)
 
         audio_file = io.BytesIO(state.audio_data)
         audio_file.name = "audio.webm"
 
-        response = await client.audio.transcriptions.create(
+        response = await _client.audio.transcriptions.create(
             model=settings.whisper_model,
             file=audio_file,
             language="pl",

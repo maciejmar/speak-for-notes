@@ -11,6 +11,7 @@ export type AppStatus =
 
 export interface WsMessage {
   type: 'audio' | 'text' | 'reset';
+  speak?: boolean;
   wake_word?: WakeWordType;
   data?: string; // base64 audio
   text?: string; // polecenie rozpoznane w przeglądarce
@@ -18,6 +19,7 @@ export interface WsMessage {
 
 export interface WsResult {
   type: 'result' | 'status' | 'error';
+  timings?: Record<string, number>;
   // result
   transcription?: string;
   intent?: Intent;
@@ -89,9 +91,9 @@ export const CATEGORY_CONFIG: Record<
   NoteCategory,
   { label: string; icon: string; color: string }
 > = {
-  address: { label: 'Adresy', icon: 'place', color: '#4fc3f7' },
-  thought: { label: 'Myśli', icon: 'lightbulb', color: '#fff176' },
-  task: { label: 'Zadania', icon: 'task_alt', color: '#a5d6a7' },
-  event: { label: 'Wydarzenia', icon: 'event', color: '#ce93d8' },
-  general: { label: 'Ogólne', icon: 'notes', color: '#ffcc80' },
+  address: { label: 'Adresy', icon: 'place', color: '#2B42EA' },
+  thought: { label: 'Myśli', icon: 'lightbulb', color: '#5559AC' },
+  task: { label: 'Zadania', icon: 'task_alt', color: '#222669' },
+  event: { label: 'Wydarzenia', icon: 'event', color: '#D44321' },
+  general: { label: 'Ogólne', icon: 'notes', color: '#5559AC' },
 };

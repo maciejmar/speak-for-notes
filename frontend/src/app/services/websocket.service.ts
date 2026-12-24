@@ -57,16 +57,16 @@ export class WebSocketService implements OnDestroy {
   }
 
   /** Krótkie polecenie rozpoznane już w przeglądarce – bez nagrania audio. */
-  sendText(text: string, wakeWord: WakeWordType): void {
-    this.send({ type: 'text', wake_word: wakeWord, text });
+  sendText(text: string, wakeWord: WakeWordType, speak: boolean): void {
+    this.send({ type: 'text', speak, wake_word: wakeWord, text });
   }
 
-  sendAudio(audioBlob: Blob, wakeWord: WakeWordType): Promise<void> {
+  sendAudio(audioBlob: Blob, wakeWord: WakeWordType, speak: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => {
         const base64 = (reader.result as string).split(',')[1];
-        this.send({ type: 'audio', wake_word: wakeWord, data: base64 });
+        this.send({ type: 'audio', speak, wake_word: wakeWord, data: base64 });
         resolve();
       };
       reader.onerror = reject;

@@ -17,6 +17,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import perf_counter
 
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.agents.ollama_utils import get_cost_summary
 from backend.agents.tools_registry import close_mcp_client, init_mcp_tools
+from backend.agents.transcription import close_transcriber
 from backend.config import settings
 from backend.graph.notebook_graph import notebook_graph
 from backend.graph.state import NotebookState
@@ -45,8 +47,11 @@ async def lifespan(app: FastAPI):
         logger.info("MCP gotowy.")
     except Exception as e:
         logger.warning(f"MCP niedostępny: {e} – kontynuuję bez narzędzi MCP.")
-    yield
-    await close_mcp_client()
+    try:
+        yield
+    finally:
+        await close_transcriber()
+        await close_mcp_client()
     logger.info("MCP zamknięty.")
 
 
@@ -115,6 +120,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     wake_word = "save"
                 initial_state = NotebookState(
                     audio_data=audio_bytes,
+                    speak=payload.get("speak") is not False,
                     transcription=text or None,
                     wake_word_type=wake_word,
                     messages=conversation_messages,
@@ -124,6 +130,8 @@ async def websocket_endpoint(websocket: WebSocket):
 
                 try:
                     final_state: dict = {}
+                    timings = {}
+                    previous = perf_counter()
                     async with asyncio.timeout(60.0):
                         # Strumieniuj graf, żeby użytkownik widział, na jakim
                         # etapie jest przetwarzanie (a nie tylko „Transkrybuję...”).
@@ -134,6 +142,11 @@ async def websocket_endpoint(websocket: WebSocket):
                                 final_state = chunk
                                 continue
                             for node, update in chunk.items():
+                                now = perf_counter()
+                                timings[node] = round((now - previous) * 1000)
+                                previous = now
+                                if node == "generate_response" and not initial_state.speak:
+                                    continue
                                 status = _NEXT_STEP_STATUS.get(node)
                                 if status:
                                     preview = None
@@ -164,6 +177,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 tts_audio = fs.get("tts_audio")
                 result = {
                     "type": "result",
+                    "timings": timings,
                     "transcription": fs.get("transcription"),
                     "intent": fs.get("intent"),
                     "category": fs.get("note_category"),

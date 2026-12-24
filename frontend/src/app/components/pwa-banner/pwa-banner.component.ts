@@ -45,7 +45,7 @@ import { PwaService } from '../../services/pwa.service';
     .install-banner {
       position: fixed;
       bottom: 0; left: 0; right: 0;
-      background: linear-gradient(135deg, #1e1e3f, #2d2d5e);
+      background: linear-gradient(135deg, var(--ink), var(--blue));
       border-top: 1px solid rgba(124, 124, 255, 0.3);
       padding: 12px 16px;
       display: flex;
@@ -80,13 +80,13 @@ import { PwaService } from '../../services/pwa.service';
 
       strong {
         font-size: 0.9rem;
-        color: #e0e0f0;
+        color: white;
         white-space: nowrap;
       }
 
       span {
         font-size: 0.75rem;
-        color: #9090b8;
+        color: white;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -101,19 +101,19 @@ import { PwaService } from '../../services/pwa.service';
     }
 
     .install-btn {
-      color: #7c7cff !important;
+      color: var(--rose) !important;
       font-weight: 600 !important;
     }
 
     .dismiss-btn {
-      color: #555580 !important;
+      color: white !important;
     }
 
     /* ── Baner aktualizacji ── */
     .update-banner {
       position: fixed;
       top: 0; left: 0; right: 0;
-      background: linear-gradient(135deg, #1e3a1e, #2d5e2d);
+      background: linear-gradient(135deg, var(--ink), var(--blue));
       border-bottom: 1px solid rgba(82, 183, 136, 0.4);
       padding: 10px 16px;
       display: flex;
@@ -126,11 +126,11 @@ import { PwaService } from '../../services/pwa.service';
     }
 
     .update-icon {
-      color: #52b788;
+      color: var(--rose);
     }
 
     .update-btn {
-      color: #52b788 !important;
+      color: var(--rose) !important;
       font-weight: 600 !important;
       white-space: nowrap;
     }

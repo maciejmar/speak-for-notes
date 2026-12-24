@@ -11,11 +11,11 @@
   gap: 8px;
   font-size: 1rem;
   font-weight: 600;
-  color: #a5d6a7;
+  color: var(--blue);
   padding-bottom: 4px;
   border-bottom: 1px solid rgba(165, 214, 167, 0.2);
 
-  mat-icon { color: #a5d6a7; }
+  mat-icon { color: var(--blue); }
 }
 
 .spinner-wrap {
@@ -29,16 +29,16 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  color: #555580;
+  color: var(--iris);
   padding: 32px 16px;
   text-align: center;
 
-  mat-icon { font-size: 48px; width: 48px; height: 48px; color: #a5d6a7; }
+  mat-icon { font-size: 48px; width: 48px; height: 48px; color: var(--blue); }
   p { font-size: 0.85rem; margin: 0; line-height: 1.6; }
 }
 
 .total-card {
-  border-left: 3px solid #a5d6a7 !important;
+  border-left: 3px solid var(--blue) !important;
   border-radius: 8px !important;
 
   mat-card-content { padding: 14px !important; }
@@ -47,21 +47,21 @@
 .total-amount {
   font-size: 1.6rem;
   font-weight: 700;
-  color: #a5d6a7;
+  color: var(--blue);
   font-family: monospace;
 }
 
 .total-sub {
   margin-top: 4px;
   font-size: 0.75rem;
-  color: #9090b8;
+  color: var(--ink);
 }
 
 .section-label {
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 1px;
-  color: #6a6a90;
+  color: var(--iris);
   margin-top: 8px;
 }
 
@@ -82,21 +82,21 @@
 .agent-name,
 .recent-agent {
   font-size: 0.85rem;
-  color: #e0e0f0;
+  color: var(--ink);
   font-weight: 500;
 }
 
 .agent-cost,
 .recent-cost {
   font-size: 0.85rem;
-  color: #a5d6a7;
+  color: var(--blue);
   font-family: monospace;
 }
 
 .agent-calls,
 .recent-meta {
   font-size: 0.7rem;
-  color: #7070a0;
+  color: var(--iris);
   margin-top: 2px;
   font-family: monospace;
 }

@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
   <!-- PWA – Theme & Status bar -->
-  <meta name="theme-color" content="#0c1115">
+  <meta name="theme-color" content="#222669">
 
   <!-- PWA – iOS specifics -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -35,16 +35,16 @@
 
   <style>
     /* Splash screen zanim Angular się załaduje */
-    body { margin: 0; background: #0c1115; }
+    body { margin: 0; background: #222669; }
     .app-loading {
       position: fixed; inset: 0;
       display: flex; flex-direction: column;
       align-items: center; justify-content: center;
-      background: #0f0f1a; gap: 24px;
+      background: #222669; gap: 24px;
     }
     .app-loading svg { animation: spin 1.5s linear infinite; }
     .app-loading p {
-      color: #7c7cff; font-family: Inter, sans-serif;
+      color: #F39D9F; font-family: Inter, sans-serif;
       font-size: 0.9rem; letter-spacing: 2px; text-transform: uppercase; margin: 0;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -55,8 +55,8 @@
     <!-- Splash screen widoczny zanim Angular się załaduje -->
     <div class="app-loading">
       <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="32" cy="32" r="28" stroke="#2d2d4e" stroke-width="4"/>
-        <circle cx="32" cy="32" r="28" stroke="#7c7cff" stroke-width="4"
+        <circle cx="32" cy="32" r="28" stroke="#5559AC" stroke-width="4"/>
+        <circle cx="32" cy="32" r="28" stroke="#F39D9F" stroke-width="4"
           stroke-dasharray="88 176" stroke-linecap="round"/>
       </svg>
       <p>Notatnik Głosowy</p>
