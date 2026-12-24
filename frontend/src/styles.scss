@@ -1,3 +1,21 @@
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/assets/fonts/archivo-narrow-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Archivo Narrow';
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/assets/fonts/archivo-narrow-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+1E00-1EFF;
+}
+
+body .app-shell :is(input, select, button, .mat-mdc-card, .mdc-floating-label, .mdc-evolution-chip__text-label, .mat-button-toggle) {
+  font-family: var(--font) !important;
+}
+
 /* ── Global styles ── */
 * {
   box-sizing: border-box;
@@ -9,7 +27,7 @@ body.mat-app-background {
   /* Używaj 100svh zamiast 100vh na mobile (dynamic viewport, uwzględnia pasek przeglądarki) */
   height: 100svh;
   margin: 0;
-  font-family: 'Inter', 'Roboto', sans-serif;
+  font-family: var(--font);
   background: var(--paper);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
@@ -21,6 +39,7 @@ body.mat-app-background {
 :root {
   /* Figma · Amethyst Citrus Bloom */
   color-scheme: light;
+  --font: 'Archivo Narrow', 'Arial Narrow', sans-serif;
   --ink: #222669;
   --blue: #2B42EA;
   --citrus: #FA7923;

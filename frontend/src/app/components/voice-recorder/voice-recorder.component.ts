@@ -9,24 +9,21 @@ import { CommonModule } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { Subscription } from 'rxjs';
+import { DotWaveDirective } from './dot-wave.directive';
 import { AppStatus } from '../../models/notebook.models';
 import { VoiceService } from '../../services/voice.service';
 
 @Component({
   selector: 'app-voice-recorder',
   standalone: true,
-  imports: [CommonModule, MatButtonModule, MatIconModule],
+  imports: [CommonModule, MatButtonModule, MatIconModule, DotWaveDirective],
   template: `
     <div class="recorder-wrap" [class.live]="isListening || isRecording">
+      <canvas [dotWave]="isListening || isRecording" aria-hidden="true"></canvas>
       <div class="art" aria-hidden="true">
         <svg viewBox="0 0 420 268" fill="none">
-          <g stroke="var(--rose)">
-            <path *ngFor="let n of lines" [attr.transform]="'translate(0 '+n*6+')'"
-              d="M-10 105C120 -101 120 230 257 75S424 66 460 87" />
-          </g>
           <circle cx="221" cy="134" r="111" fill="var(--citrus)"/>
           <circle cx="221" cy="134" r="95" fill="var(--ink)"/>
-          <path d="M87 31v32M71 47h32m250 130v52m-26-26h52" stroke="var(--rose)" stroke-width="4"/>
         </svg>
         <div class="studio" *ngIf="isListening || isRecording">
           <div class="portrait" [class.paused]="status === 'processing'"></div>
@@ -70,7 +67,6 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
 
   private subs = new Subscription();
 
-  readonly lines = Array.from({ length: 28 }, (_, i) => i);
   speak = true;
 
   constructor(readonly voice: VoiceService) {

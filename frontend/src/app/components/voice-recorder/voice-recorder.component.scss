@@ -14,16 +14,23 @@
   aspect-ratio: 420 / 268;
   width: 100%;
   svg { position: absolute; inset: 0; width: 100%; }
-  svg:first-child { mask-image: linear-gradient(90deg, transparent, black 16%); }
+}
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, #0003 10%, black 65%);
 }
 .studio { width: 39%; aspect-ratio: 86/64; left: 33%; top: 26%; }
-.controls { padding: clamp(22px, 3.4vw, 58px); }
-h2 { font-size: clamp(36px, 5vw, 78px); line-height: 1.1; letter-spacing: -.06em; margin: 0; }
+.controls { position: relative; padding: clamp(22px, 3.4vw, 58px); }
+h2 { font-size: clamp(36px, 5vw, 78px); line-height: 1.1; letter-spacing: -.025em; margin: 0; }
 p { font-size: 15px; line-height: 1.5; margin-bottom: 0; }
 .actions, .options, label, button { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .actions { margin: 24px 0 8px; }
 button {
-  font: 600 16px Inter, sans-serif;
+  font: 700 18px var(--font);
   border-radius: 40px;
   background: var(--citrus);
   color: var(--ink);
@@ -41,10 +48,11 @@ input { margin: 0; width: 18px; height: 18px; accent-color: var(--rose); }
 @media (max-width: 680px) {
   .recorder-wrap { display: flex; flex-direction: column; }
   .art { width: min(100%, 290px); }
+  canvas { mask-image: linear-gradient(black 32%, #0002 50%, #0003 90%); }
   .controls { text-align: center; padding: 0 12px 12px; }
   .actions, .options { justify-content: center; margin: 10px 0 0; }
   .options { margin-top: 2px; }
-  h2 { font-size: 34px; }
+  h2 { font-size: 40px; }
 }
 .studio, .portrait {
   position: absolute;

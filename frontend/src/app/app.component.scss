@@ -5,12 +5,13 @@
 }
 .masthead, .panel-header, .mark { display: flex; align-items: center; gap: 10px; }
 .masthead { min-height: 84px; }
+.masthead .wake[aria-pressed="true"] { color: var(--blue); background: var(--surface); }
 .masthead .theme-toggle { background: var(--surface); color: var(--ink); }
 @media (max-width: 400px) {
   .masthead { gap: 6px; }
   h1 span { display: none; }
 }
-h1 { margin: 0; font-size: clamp(17px, 2vw, 23px); letter-spacing: -.05em; }
+h1 { margin: 0; font-size: clamp(17px, 2vw, 23px); letter-spacing: -.015em; }
 h1 span { font-weight: 400; }
 .mark {
   gap: 3px;
@@ -33,7 +34,7 @@ h1 span { font-weight: 400; }
 }
 .conversation-panel, .side-panel { min-width: 0; background: var(--surface); border-radius: 24px; }
 .conversation-panel { grid-area: 1/2; padding: 18px; }
-.panel-header { font-weight: 700; font-size: 19px; letter-spacing: -.04em; }
+.panel-header { font-weight: 700; font-size: 19px; letter-spacing: -.015em; }
 .panel-header > mat-icon { color: var(--blue); }
 .hint, details { font-size: 14px; }
 summary { padding: 14px 0; cursor: pointer; font-weight: 600; }
@@ -51,7 +52,7 @@ app-conversation { display: block; }
     &.mdc-tab--active { background: var(--royal); .tab-label, mat-icon { color: white; } }
   }
 }
-.tab-label { font: 600 15px Inter, sans-serif; margin-left: 8px; }
+.tab-label { font: 600 17px var(--font); margin-left: 8px; }
 .processing {
   margin-top: 14px; border-left: 6px solid var(--citrus); padding: 18px; background: var(--surface); border-radius: 12px;
   p { line-height: 1.6; margin-bottom: 0; overflow-wrap: anywhere; max-height: 38dvh; overflow: auto; }

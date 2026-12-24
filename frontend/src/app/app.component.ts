@@ -50,6 +50,10 @@ import { AppStatus, WsResult } from './models/notebook.models';
         <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <h1>Notatnik<span> głosowy</span></h1>
         <span class="connection" [class.online]="connected">{{ connected ? 'Połączono' : 'Łączenie…' }}</span>
+        <button mat-icon-button type="button" class="wake" (click)="toggleWake()"
+          [attr.aria-pressed]="!!screenLock" [attr.aria-label]="wakeLabel" [title]="wakeLabel">
+          <mat-icon>{{ screenLock ? 'lock_clock' : 'timer_off' }}</mat-icon>
+        </button>
         <button mat-icon-button type="button" class="theme-toggle" (click)="toggleTheme()"
           [attr.aria-label]="dark ? 'Włącz tryb jasny' : 'Włącz tryb ciemny'"
           [title]="dark ? 'Włącz tryb jasny' : 'Włącz tryb ciemny'">
@@ -157,7 +161,53 @@ export class AppComponent implements OnInit, OnDestroy {
     try { localStorage.setItem('notebook.theme', this.dark ? 'dark' : 'light'); } catch { /* Tylko ta sesja */ }
   }
 
+  screenLock?: WakeLockSentinel;
+  private keepAwake = true;
+  private requestingLock = false;
+
+  get wakeLabel(): string {
+    return this.screenLock ? 'Zezwól na wygaszenie ekranu' : 'Nie wygaszaj ekranu';
+  }
+
+  toggleWake(): void {
+    this.keepAwake = !this.screenLock;
+    void this.syncWake(true);
+  }
+
+  private visibilityChanged = () => void this.syncWake();
+
+  private async syncWake(notify = false): Promise<void> {
+    if (!this.keepAwake || document.visibilityState !== 'visible') {
+      const lock = this.screenLock;
+      this.screenLock = undefined;
+      await lock?.release();
+      if (notify) this.snack.open('Ekran może się wygasić.', '', { duration: 2500 });
+      return;
+    }
+    if (this.screenLock || this.requestingLock) return;
+    this.requestingLock = true;
+    try {
+      if (!navigator.wakeLock) throw new Error('Wake Lock unavailable');
+      const lock = await navigator.wakeLock.request('screen');
+      if (!this.keepAwake || document.visibilityState !== 'visible') {
+        await lock.release();
+        return;
+      }
+      this.screenLock = lock;
+      lock.addEventListener('release', () => {
+        if (this.screenLock === lock) this.screenLock = undefined;
+      }, { once: true });
+      if (notify) this.snack.open('Ekran pozostanie włączony.', '', { duration: 2500 });
+    } catch {
+      if (notify) this.snack.open('Przeglądarka lub system nie pozwala podtrzymać ekranu.', 'OK');
+    } finally {
+      this.requestingLock = false;
+    }
+  }
+
   ngOnInit(): void {
+    document.addEventListener('visibilitychange', this.visibilityChanged);
+    void this.syncWake();
     this.ws.connect();
 
     // Aktualizuj status połączenia w komponencie rekordera
@@ -290,6 +340,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
+    this.keepAwake = false;
+    void this.syncWake();
     this.clearProcessingTimeout();
     this.audioPlayer.stop();
     this.subs.unsubscribe();
