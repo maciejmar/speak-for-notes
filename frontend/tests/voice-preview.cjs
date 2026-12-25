@@ -174,6 +174,23 @@ async function check(browser) {
   await page.waitForTimeout(2400);
   const wave = await page.locator('.record-wave').boundingBox();
   assert(wave && wave.y >= 0 && wave.y + wave.height < 640, 'recording visible after search and initial silence');
+  const posts = [];
+  await page.route('**/api/voice', route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ json: {type:'result', response_text:'Odpowiedź przez HTTPS'} });
+  });
+  await socket.close();
+  await page.locator('.connection:not(.online)').waitFor({state:'attached'});
+  await send.click();
+  await page.waitForTimeout(350);
+  assert.equal(posts.length, 1, await page.locator('.heard').innerText());
+  assert(posts[0].data && posts[0].wake_word === 'respond');
+  await page.waitForFunction(() => !sessions.at(-1).aborted && !sessions.at(-1).track);
+  await page.evaluate(() => sessions.at(-1).say('Notatnik, zapisz Kupić kawę', true));
+  await page.waitForTimeout(350);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].text, 'Kupić kawę');
+  await page.locator('.heard').filter({hasText:'Odpowiedź przez HTTPS'}).waitFor();
   assert.deepEqual(errors, []);
 }
 

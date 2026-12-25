@@ -21,6 +21,33 @@ class PrivateApiTest(unittest.TestCase):
         self.client = self.enterContext(TestClient(app, base_url=self.url,
                                                    headers={'origin': self.url}))
 
+    def test_voice_without_socket(self):
+        path = '/api/voice'
+        command = {'type':'text', 'wake_word':'respond', 'text':'Znajdź', 'speak':False, 'account':'other'}
+        self.assertEqual(self.client.post(path, json=command).status_code, 401)
+        self.register('fallback@example.org')
+        self.assertEqual(self.client.post(path, json=command).status_code, 401)
+        command['account'] = self.client.get('/api/auth/me').json()['id']
+        self.assertEqual(self.client.post(path, json=command, headers={'origin':'https://other.example'}).status_code, 403)
+        with patch('backend.agents.intent.invoke_llm', side_effect=TimeoutError()), \
+             patch('backend.rag.index_queue.enqueue'), \
+             patch('backend.rag.retriever._semantic_scores', return_value={}):
+            saved = self.client.post(path, json={**command, 'wake_word':'save', 'text':'Czerwona parasolka'})
+            self.assertTrue(saved.json().get('saved_id'), saved.status_code)
+            found = self.client.post(path, json={**command, 'text':'Znajdź parasolkę'})
+            self.assertIn('Czerwona parasolka', found.json()['search_results'])
+        reply = self.client.post(path, json=command).json()
+        self.assertTrue(reply['awaiting_reply'])
+        with patch('backend.agents.transcription._client') as client, \
+             patch('backend.rag.retriever._semantic_scores', return_value={}):
+            from unittest.mock import AsyncMock
+            client.audio.transcriptions.create = AsyncMock(return_value='parasolka')
+            follow = {'type':'audio', 'wake_word':'followup', 'data':'YWJj', 'speak':False,
+                      'continuation':reply['continuation'], 'account':command['account']}
+            result = self.client.post(path, json=follow).json()
+            self.assertEqual(result['search_query'], 'parasolka')
+            self.assertEqual(self.client.post(path, json=follow).status_code, 409)
+
     def test_index_worker_lifetime(self):
         import asyncio
         import threading

@@ -7,7 +7,7 @@
     <button type="button" [disabled]="busy" (click)="logout()">Wyloguj</button>
     @if (error) { <span role="alert">{{ error }}</span> }
   </div>
-  <app-notebook [isAdmin]="user.is_admin" />
+  <app-notebook [isAdmin]="user.is_admin" [account]="user.id" />
 } @else {
   <main class="gate">
     <section>

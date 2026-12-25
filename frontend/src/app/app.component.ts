@@ -53,7 +53,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
       <header class="masthead">
         <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <h1>Notatnik<span> głosowy</span></h1>
-        <span class="connection" [class.online]="connected">{{ connected ? 'Połączono' : 'Łączenie…' }}</span>
+        <span class="connection" [class.online]="connected">{{ connected ? 'Połączono' : 'Tryb HTTPS' }}</span>
         <button mat-icon-button type="button" class="wake" (click)="toggleWake()"
           [attr.aria-pressed]="!!screenLock" [attr.aria-label]="wakeLabel" [title]="wakeLabel">
           <mat-icon>{{ screenLock ? 'lock_clock' : 'timer_off' }}</mat-icon>
@@ -143,6 +143,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
 })
 export class AppComponent implements OnInit, OnDestroy {
   readonly isAdmin = input(false);
+  readonly account = input.required<string>();
   @ViewChild('viewPanel') viewPanel!: ElementRef<HTMLElement>;
   private scrollFrame = 0;
   @ViewChild('recorder') recorderRef!: VoiceRecorderComponent;
@@ -227,7 +228,7 @@ export class AppComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     document.addEventListener('visibilitychange', this.visibilityChanged);
     void this.syncWake();
-    this.ws.connect();
+    this.ws.connect(this.account());
 
     // Aktualizuj status połączenia w komponencie rekordera
     this.subs.add(
@@ -235,7 +236,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.connected = c;
         if (!c) {
           // Odpowiedź na wysłane nagranie już nie przyjdzie – nie blokuj nasłuchiwania
-          if (this.status === 'processing') {
+          if (this.status === 'processing' && !this.ws.usingHttp) {
             this.feedback = 'Utracono połączenie. Nie mam potwierdzenia wykonania polecenia.';
             this.finishProcessing();
           }
@@ -273,7 +274,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.finishProcessing();
         }, 90_000);
         try {
-          if (text) this.ws.sendText(text, wakeWord, this.recorderRef.speak);
+          if (text) await this.ws.sendText(text, wakeWord, this.recorderRef.speak);
           else if (audioBlob) await this.ws.sendAudio(audioBlob, wakeWord, this.recorderRef.speak);
         } catch {
           this.feedback = 'Nie wysłałem polecenia. Sprawdź połączenie.';

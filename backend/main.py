@@ -15,6 +15,8 @@ import asyncio
 import base64
 import json
 import logging
+import secrets
+from typing import Literal
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import perf_counter
@@ -23,6 +25,7 @@ from weakref import WeakValueDictionary
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from backend import accounts, tenant
 from backend.agents.ollama_utils import get_cost_summary
@@ -93,27 +96,86 @@ async def websocket_endpoint(websocket: WebSocket):
         await _conversation(websocket)
 
 
-async def _conversation(websocket: WebSocket):
-    protocol = 'notebook.webm.v1' if 'notebook.webm.v1' in websocket.scope.get('subprotocols', []) else None
-    await websocket.accept(subprotocol=protocol)
+class VoiceRequest(BaseModel):
+    type: Literal['text', 'audio']
+    wake_word: Literal['save', 'respond', 'followup']
+    speak: bool = True
+    text: str = Field(default='', max_length=8000)
+    data: str = Field(default='', max_length=8_000_000)
+    continuation: str = Field(default='', max_length=64)
+    account: str
+
+
+class HttpReply:
+    """HTTPS delivers only the final message, including speech, in one response."""
+    result: dict | None = None
+
+    async def send_json(self, message: dict):
+        if message['type'] != 'status':
+            self.result = message
+
+    async def send_text(self, message: str):
+        await self.send_json(json.loads(message))
+
+
+# Only server-generated pending actions can be resumed. One short-lived slot per owner.
+_pending_http: dict[str, tuple[str, dict]] = {}
+
+
+@notebook.post('/api/voice')
+async def voice_http(command: VoiceRequest):
+    uid = tenant.user_id()
+    if command.account != uid:
+        raise HTTPException(401, 'Zmieniono konto.')
+    if command.type == 'audio':
+        try:
+            if command.text or not base64.b64decode(command.data, validate=True):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(422, 'Nieprawidłowe nagranie.')
+    elif command.data:
+        raise HTTPException(422, 'Nieprawidłowe polecenie.')
+    pending = None
+    if command.wake_word == 'followup':
+        slot = _pending_http.get(uid)
+        if not slot or slot[0] != command.continuation:
+            raise HTTPException(409, 'Powtórz całe polecenie.')
+        pending = _pending_http.pop(uid)[1]
+    reply = HttpReply()
+    await _conversation(reply, command.model_dump(), pending)
+    if reply.result is None:
+        raise HTTPException(500, 'Brak potwierdzenia.')
+    return reply.result
+
+
+async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = None,
+                        pending_action: dict | None = None):
+    protocol = None
+    if isinstance(websocket, WebSocket):
+        protocol = 'notebook.webm.v1' if 'notebook.webm.v1' in websocket.scope.get('subprotocols', []) else None
+        await websocket.accept(subprotocol=protocol)
     uid = tenant.user_id()
     writer = _writers.setdefault(uid, asyncio.Lock())
     conversation_messages: list = []
-    # Niedokończona akcja (agent dopytał) – czeka na odpowiedź „followup”
-    pending_action: dict | None = None
 
     try:
-        while True:
-            frame = await websocket.receive()
-            if frame['type'] == 'websocket.disconnect':
-                return
-            try:
-                if accounts.socket_user(websocket)['id'] != uid:
-                    raise HTTPException(401)
-            except HTTPException:
-                await websocket.close(code=4401)
-                return
-            binary = frame.get('bytes')
+        while isinstance(websocket, WebSocket) or single is not None:
+            binary = None
+            payload = single
+            single = None
+            if isinstance(websocket, WebSocket):
+                frame = await websocket.receive()
+                if frame['type'] == 'websocket.disconnect':
+                    return
+                try:
+                    if accounts.socket_user(websocket)['id'] != uid:
+                        raise HTTPException(401)
+                except HTTPException:
+                    await websocket.close(code=4401)
+                    return
+                binary = frame.get('bytes')
+                if binary is None:
+                    payload = json.loads(frame['text'])
             if binary is not None:
                 # Jeden bajt opcji, potem oryginalny WebM (bez konwersji do Base64).
                 if not protocol or not 1 < len(binary) <= 6_000_001 or binary[0] > 5:
@@ -121,9 +183,9 @@ async def _conversation(websocket: WebSocket):
                     continue
                 payload = {'type': 'audio', 'split_audio': True, 'speak': bool(binary[0] & 1),
                            'wake_word': ('save', 'respond', 'followup')[binary[0] >> 1]}
-            else:
-                payload = json.loads(frame['text'])
-
+            if not isinstance(payload, dict):
+                await websocket.send_json({'type': 'error', 'message': 'Nieprawidłowe polecenie.'})
+                continue
             msg_type = payload.get("type")
 
             # ── Przetwarzanie audio ──────────────────────────────────────────
@@ -259,6 +321,14 @@ async def _conversation(websocket: WebSocket):
                         audio = None
                     timings['text_to_speech'] = round((perf_counter() - started) * 1000)
                     result['audio'] = base64.b64encode(audio).decode() if audio else None
+                if isinstance(websocket, HttpReply) and pending_action and result.get('awaiting_reply'):
+                    token = secrets.token_urlsafe(24)
+                    _pending_http[uid] = (token, pending_action)
+                    def expire():
+                        if _pending_http.get(uid, (None,))[0] == token:
+                            _pending_http.pop(uid, None)
+                    asyncio.get_running_loop().call_later(120, expire)
+                    result['continuation'] = token
                 await websocket.send_json(result)
 
             # ── Reset konwersacji ────────────────────────────────────────────
@@ -304,7 +374,9 @@ def _changed_views(fs: dict) -> list[str]:
     return sorted(changed)
 
 
-async def _send_status(websocket: WebSocket, message: str, transcription: str | None = None) -> None:
+async def _send_status(websocket: WebSocket | HttpReply, message: str, transcription: str | None = None) -> None:
+    if isinstance(websocket, HttpReply):
+        return
     payload = {"type": "status", "message": message}
     if transcription:
         payload["transcription"] = transcription
