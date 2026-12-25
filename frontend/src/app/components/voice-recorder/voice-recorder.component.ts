@@ -7,6 +7,7 @@ import {
   Output,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { Subscription } from 'rxjs';
@@ -64,6 +65,10 @@ import { VoiceService } from '../../services/voice.service';
             <mat-icon>{{ isListening ? 'mic_off' : 'mic' }}</mat-icon>{{ isListening ? 'Wyłącz mikrofon' : 'Włącz mikrofon' }}
           </button>
           <button type="button" *ngIf="isRecording" (click)="stopRecording()"><mat-icon>stop</mat-icon>Wyślij</button>
+          <ng-container *ngIf="!isRecording && serverAudio">
+            <button type="button" class="direct" [disabled]="busy" (click)="voice.dictate('save')">Dyktuj notatkę</button>
+            <button type="button" class="direct" [disabled]="busy" (click)="voice.dictate('respond')">Zadaj pytanie</button>
+          </ng-container>
         </div>
         <div class="options" *ngIf="!isRecording">
           <label class="pause-choice">Cisza
@@ -78,9 +83,16 @@ import { VoiceService } from '../../services/voice.service';
         <div class="preview-choice" *ngIf="voice.previewSupported && (!isRecording || voice.previewEnabled)">
           <label><input #preview type="checkbox" [checked]="voice.previewEnabled"
             (change)="voice.setPreview(preview.checked)" aria-describedby="preview-info">Podgląd na żywo</label>
-          <small id="preview-info">Przeglądarka może wysłać nagranie do dostawcy rozpoznawania mowy. Ostateczny tekst ustala Whisper.</small>
+          <small id="preview-info">Przeglądarka może wysłać nagranie do dostawcy rozpoznawania mowy. Podgląd nie zastępuje transkrypcji na serwerze.</small>
         </div>
         <p class="live-preview" *ngIf="isRecording && voice.previewText"><strong>Wstępnie:</strong> {{ voice.previewText }}</p>
+        <details class="vocabulary" [hidden]="isRecording" (toggle)="loadTerms(dictionary.open)" #dictionary>
+          <summary>Mój słownik</summary>
+          <small>Jedna fraza w wierszu, do 50 fraz i 800 znaków. Wskazówki mogą trafić z nagraniem do dostawcy transkrypcji. Nie podawaj haseł ani danych poufnych.</small>
+          <textarea aria-label="Słownictwo do dyktowania" placeholder="Planimetria&#10;Trygonometria" rows="3" maxlength="850" [disabled]="!loaded || saving" [value]="terms" #words></textarea>
+          <button type="button" class="direct" [disabled]="!loaded || saving" (click)="saveTerms(words.value)">Zapisz słownik</button>
+          <span role="status">{{ termStatus }}</span>
+        </details>
       </div>
     </div>
   `,
@@ -102,7 +114,30 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
 
   speak = true;
 
-  constructor(readonly voice: VoiceService) {
+  serverAudio = true;
+  terms = '';
+  loaded = false;
+  saving = false;
+  termStatus = '';
+
+  loadTerms(open: boolean): void {
+    if (!open || this.loaded) return;
+    this.subs.add(this.http.get<{terms: string[]}>('/api/vocabulary').subscribe({
+      next: result => { this.terms = result.terms.join('\n'); this.loaded = true; this.termStatus = ''; },
+      error: () => this.termStatus = 'Nie udało się pobrać słownika.',
+    }));
+  }
+
+  saveTerms(value: string): void {
+    const terms = value.split('\n').map(s => s.trim()).filter(Boolean);
+    this.saving = true;
+    this.subs.add(this.http.put<{terms: string[]}>('/api/vocabulary', {terms}).subscribe({
+      next: result => { this.terms = result.terms.join('\n'); this.termStatus = 'Zapisano.'; this.saving = false; },
+      error: () => { this.termStatus = 'Nie zapisano. Sprawdź limit: 50 fraz, do 60 znaków każda, 800 łącznie.'; this.saving = false; },
+    }));
+  }
+
+  constructor(public voice: VoiceService, private http: HttpClient) {
     try { this.speak = localStorage.getItem('notebook.speak') !== 'false'; } catch { /* Tryb prywatny */ }
   }
 
@@ -112,6 +147,10 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.subs.add(this.http.get<{server_audio: boolean}>('/api/voice-settings').subscribe({
+      next: options => this.serverAudio = options.server_audio !== false,
+      error: () => this.serverAudio = true,
+    }));
 
     this.subs.add(
       this.voice.isListening.subscribe((v) => (this.isListening = v))

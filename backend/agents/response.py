@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from backend.agents import note_actions
 from backend.agents.navigation import navigation
+from backend.agents.overview import topic_overview
 from backend.agents.intent import _WEEKDAYS_PL
 from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import NotebookState, ReplyResult
@@ -165,6 +166,9 @@ async def generate_response(state: NotebookState) -> dict:
         return _turn(state, "Nie usłyszałem, powtórz proszę.")
 
     if state.wake_word_type == 'respond':
+        overview = topic_overview(state.transcription)
+        if overview:
+            return _turn(state, **overview)
         nav = navigation(state.transcription)
         if nav:
             answer, fields = nav

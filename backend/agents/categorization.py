@@ -10,6 +10,8 @@ Kategorie:
   general  – nie pasuje do innych kategorii
 """
 
+import re
+
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.agents.followup import CLARIFICATION_MARKER
@@ -35,8 +37,10 @@ CATEGORY_RULES = """Zasady kategoryzacji:
 - "general": wszystko inne
 
 Dla "content": usuń słowa-zainicjatora (np. "zapisz", "notatka"), popraw
-interpunkcję i sformatuj jako zwięzłą notatkę. Nie streszczaj, zachowaj wszystkie
-szczegóły, nazwy, liczby i negacje.
+interpunkcję, oczywiste błędy dyktowania, polskie końcówki fleksyjne i zgodę
+gramatyczną (np. „dla uczniowie” → „dla uczniów”). Nie streszczaj ani nie zmieniaj
+sensu, nazw własnych, liczb, dat, jednostek, wzorów, negacji ani liczby gramatycznej.
+Gdy są dwie różne interpretacje ważnego szczegółu, nie zgaduj – zadaj pytanie.
 
 Jeśli użytkownik sam wskazał kategorię (np. „do zadań”, „jako adres”, „to myśl”),
 użyj jej.
@@ -45,7 +49,7 @@ Jeśli tekst zawiera linię „Doprecyzowanie użytkownika:”, to odpowiedź na
 pytanie: połącz pierwotną treść z doprecyzowaniem (kategoria, brakujący szczegół,
 poprawka) w jedną notatkę – nie przepisuj samego „tak” ani pytania.
 
-"needs_clarification": true TYLKO gdy nie da się ustalić, CO zapisać (np. same słowa
+"needs_clarification": true gdy nie da się ustalić treści lub kluczowego szczegółu (np. same słowa
 „zapisz to” bez treści, urwane zdanie). Wtedy w "question" zadaj jedno krótkie
 pytanie po polsku. Niepewność co do kategorii to nie powód – wybierz najbliższą."""
 
@@ -72,7 +76,15 @@ def note_update(state: NotebookState, result: CategoryResult | CombinedIntentRes
         return {}
     if not note.content.strip():
         return {}
-    return {"note_category": note.category, "note_content": note.content}
+    raw = state.transcription or ''
+    content = note.content
+    if CLARIFICATION_MARKER not in raw:
+        # Reject a rewrite that changes quantities, arithmetic signs or negation.
+        def protected(text: str) -> list[str]:
+            return re.findall(r'[-+−]?\d+(?:[.,:]\d+)*|[=<>%×÷]|\b(?:nie|bez|nigdy|żaden)\b', text.casefold())
+        if not state.correction or protected(raw) != protected(content):
+            content = raw
+    return {"note_category": note.category, "note_content": content}
 
 
 async def categorize_note(state: NotebookState) -> dict:

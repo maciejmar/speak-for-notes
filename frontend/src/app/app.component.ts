@@ -68,6 +68,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
       <section class="processing heard" role="status" *ngIf="preview || feedback">
         <p *ngIf="preview"><b>Usłyszałem:</b> {{ preview }}</p>
         <p *ngIf="feedback">{{ feedback }}</p>
+        <small *ngIf="turnCost != null">Szacunkowy koszt mowy i analizy: {{ turnCost.toFixed(6) }} USD</small>
       </section>
       <div class="workspace">
         <div class="conversation-panel">
@@ -159,6 +160,7 @@ export class AppComponent implements OnInit, OnDestroy {
   connected = false;
   preview = '';
   feedback = '';
+  turnCost?: number | null;
   private speechText = '';
   latency?: { total: string; audio: string; work: string; speech: string; rest: string };
   private started = 0;
@@ -265,6 +267,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.subs.add(
       this.voice.voiceEvent.subscribe(async ({ wakeWord, audioBlob, text }) => {
         this.started = performance.now();
+        this.turnCost = null;
         if (text) this.showRecorder();
         this.preview = text || '';
         this.feedback = this.speechText = '';
@@ -294,6 +297,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     if (msg.type === 'error') {
+      this.turnCost = msg.cost_usd;
       this.preview = msg.transcription || this.preview;
       this.feedback = msg.message || 'Błąd serwera';
       this.speechText = this.preview ? `Rozumiem: ${this.preview}. ${this.feedback}` : this.feedback;
@@ -309,8 +313,9 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     if (msg.type === 'result') {
+      this.turnCost = msg.cost_usd;
       this.preview = msg.transcription || this.preview;
-      this.feedback = msg.response_text || '';
+      this.feedback = msg.saved_content ? `Zapisano: ${msg.saved_content}` : msg.response_text || '';
       this.speechText = msg.speech_text || '';
       if (msg.intent === 'save_note' && msg.saved_id && !msg.error) {
         this.snack.open('Zapisano notatkę', undefined, { duration: 1800 });

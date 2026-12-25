@@ -27,8 +27,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import accounts, tenant
+from backend import accounts, tenant, turn_usage
+from backend.providers import router as provider_router, settings_for_voice
 from backend.agents.ollama_utils import get_cost_summary
+from backend.agents.research import wants_research
 from backend.agents.response import spoken_reply, text_to_speech
 from backend.agents.transcription import close_transcriber
 from backend.graph.notebook_graph import notebook_graph
@@ -64,6 +66,7 @@ app = FastAPI(
 )
 
 app.include_router(accounts.router)
+app.include_router(provider_router)
 
 
 @app.middleware('http')
@@ -81,6 +84,28 @@ async def notebook_owner(user: dict = Depends(accounts.current_user)):
 
 notebook = APIRouter(dependencies=[Depends(notebook_owner)])
 _writers: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+@asynccontextmanager
+async def metered_turn(audio: bool):
+    with turn_usage.turn(audio) as usage:
+        yield usage
+
+
+class Vocabulary(BaseModel):
+    terms: list[str] = Field(max_length=50)
+
+
+@notebook.get('/api/vocabulary')
+async def vocabulary():
+    return {'terms': turn_usage.read_terms()}
+
+
+@notebook.put('/api/vocabulary')
+async def save_vocabulary(body: Vocabulary):
+    if any(len(term) > 60 for term in body.terms) or sum(map(len, body.terms)) > 800:
+        raise HTTPException(422, 'Maksymalnie 60 znaków na frazę i 800 łącznie.')
+    return {'terms': turn_usage.write_terms(body.terms)}
 
 
 # ── WebSocket ─────────────────────────────────────────────────────────────────
@@ -223,12 +248,15 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                 # Uruchom graf LangGraph
                 if wake_word not in ("save", "respond", "followup"):
                     wake_word = "save"
+                options = settings_for_voice()
                 initial_state = NotebookState(
                     audio_data=audio_bytes,
+                    correction=options.get('correction', True),
+                    keep_original=options.get('original', True),
                     speak=payload.get("speak") is not False,
                     transcription=text or None,
                     wake_word_type=wake_word,
-                    messages=conversation_messages,
+                    messages=conversation_messages if options.get('context', True) else [],
                     # Nowe polecenie z hasłem porzuca niedokończoną akcję
                     pending_action=pending_action if wake_word == "followup" else None,
                 )
@@ -237,7 +265,7 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                     final_state: dict = {}
                     timings = {}
                     queued = perf_counter()
-                    async with asyncio.timeout(60.0), writer:
+                    async with asyncio.timeout(60.0), writer, metered_turn(bool(audio_bytes)) as usage:
                         previous = perf_counter()
                         timings['queue'] = round((previous - queued) * 1000)
                         # Strumieniuj graf, żeby użytkownik widział, na jakim
@@ -256,7 +284,7 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                                 if node == 'categorize_note' and isinstance(update, dict):
                                     if update.get('awaiting_reply'):
                                         status = 'Przygotowuję pytanie…'
-                                    elif update.get('note_category', final_state.get('note_category')) == 'thought':
+                                    elif update.get('note_category', final_state.get('note_category')) == 'thought' and wants_research(final_state.get('transcription') or ''):
                                         status = 'Sprawdzam źródła…'
                                 if status:
                                     preview = None
@@ -270,7 +298,7 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                     )
                     continue
                 except Exception as e:
-                    logger.error(f"Błąd grafu: {e}", exc_info=True)
+                    logger.error('Błąd grafu: %s', type(e).__name__)
                     await websocket.send_text(
                         json.dumps({"type": "error", "message": "Nie udało się przetworzyć polecenia."})
                     )
@@ -283,15 +311,16 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                           'response_text': 'Panel jest dostępny tylko dla administratora.'}
 
                 # Zaktualizuj historię konwersacji (ostatnie 20 wypowiedzi)
-                conversation_messages = list(fs.get("messages", []))[-20:]
+                conversation_messages = list(fs.get("messages", []))[-20:] if options.get('context', True) else []
                 pending_action = fs.get("pending_action")
+                cost = round(usage.usd, 8) if options.get('show_cost', True) else None
 
                 # Odpowiedź
                 if fs.get('error'):
                     message = 'Nie rozpoznałem nagrania. Powtórz po pojawieniu się czerwonej fali.'
                     if fs.get('transcription'):
                         message = 'Nie udało się zapisać notatki.' if fs.get('intent') == 'save_note' else 'Nie udało się dokończyć polecenia.'
-                    await websocket.send_json({'type': 'error', 'message': message, 'transcription': fs.get('transcription')})
+                    await websocket.send_json({'type': 'error', 'message': message, 'transcription': fs.get('transcription'), 'cost_usd': cost})
                     continue
                 result = {
                     "type": "result",
@@ -301,6 +330,8 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                     "category": fs.get("note_category"),
                     "response_text": fs.get("response_text"),
                     "saved_id": fs.get("saved_id"),
+                    "saved_content": fs.get('note_content') if fs.get('saved_id') and fs.get('intent') == 'save_note' else None,
+                    "cost_usd": cost,
                     "enrichment": fs.get("enrichment"),
                     "awaiting_reply": bool(fs.get("awaiting_reply")),
                     "open_view": fs.get("open_view"),

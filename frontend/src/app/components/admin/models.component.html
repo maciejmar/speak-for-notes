@@ -1,0 +1,77 @@
+<button type="button" class="toggle" [attr.aria-expanded]="open" aria-controls="models"
+  (click)="open = !open; open && load()">Modele AI <span aria-hidden="true">{{ open ? '−' : '+' }}</span></button>
+<section id="models" [hidden]="!open">
+  @if (catalog; as data) {
+    <h3>Modele domyślne</h3>
+    <p>Stawki szacunkowe w USD: za godzinę nagrania lub milion tokenów (wejście / wyjście).</p>
+    <fieldset [disabled]="saving" (change)="status = ''">
+      <div class="grid">
+        <label>Transkrypcja
+          <select name="stt" [(ngModel)]="data.settings.stt">
+            @for (m of data.stt; track m.id) {
+              <option [value]="m.id" [disabled]="!m.available">{{ m.label }} · {{ price.format(m.usd_hour) }} USD/h{{ m.available ? '' : ' · niedostępny' }}</option>
+            }
+          </select>
+        </label>
+        @for (role of roles; track role) {
+          <label>{{ role === 'simple' ? 'Prosta korekta' : 'Złożone zapytania' }}
+            <select [name]="role" [(ngModel)]="data.settings[role]">
+              @for (m of data.llm; track m.id) {
+                <option [value]="m.id" [disabled]="!m.available">{{ m.label }} · {{ price.format(m.input) }} / {{ price.format(m.output) }} USD{{ m.available ? '' : ' · niedostępny' }}</option>
+              }
+            </select>
+          </label>
+        }
+      </div>
+      <div class="grid">
+        @for (key of keys; track key) {
+          <label class="check"><input type="checkbox" [name]="key" [(ngModel)]="data.settings[key]">{{ options[key] }}</label>
+        }
+      </div>
+      <button type="button" (click)="save(data.settings)">{{ saving ? 'Zapisuję…' : 'Zapisz ustawienia' }}</button>
+      <p role="status">{{ status }}</p>
+    </fieldset>
+    <h3 class="compare">Porównaj transkrypcje</h3>
+    <p>Wybierz jedno nagranie (WebM, WAV, MP3, M4A lub MP4, do 5 MiB) i co najmniej dwa modele. Test nie zmienia ustawień domyślnych.</p>
+    <fieldset [disabled]="comparing">
+      <label>Nagranie do testu
+        <input type="file" accept=".webm,.wav,.mp3,.m4a,.mp4" #audio (change)="resetComparison()">
+      </label>
+      @if (audio.files?.[0]; as file) {
+        <p>{{ file.name }} @if (!file.size) { · Plik jest pusty. } @if (file.size > limit) { · Przekroczono limit 5 MiB. }</p>
+      }
+      <div class="grid">
+        @for (m of data.stt; track m.id) {
+          <label class="check">
+            <input type="checkbox" #choice [disabled]="!m.available" [checked]="selected.has(m.id)"
+              (change)="choose(m.id, choice.checked)">
+            {{ m.label }} · {{ price.format(m.usd_hour) }} USD/h{{ m.available ? '' : ' · niedostępny' }}
+          </label>
+        }
+      </div>
+      <label class="check consent">
+        <input type="checkbox" #approval [checked]="consent" (change)="consent = approval.checked" [disabled]="!audio.files?.[0]?.size || (audio.files?.[0]?.size ?? 0) > limit || selected.size < 2">
+        Zgadzam się na wysłanie nagrania i wskazówek z mojego słownika do wybranych dostawców. Każdy model może naliczyć osobną opłatę.
+      </label>
+      <button type="button" [disabled]="!consent || comparing" (click)="compare(audio.files?.[0])">
+        {{ comparing ? 'Porównuję…' : 'Wyślij i porównaj' }}
+      </button>
+    </fieldset>
+    @if (problem) { <p role="alert">{{ problem }}</p> }
+    <div aria-live="polite" class="grid results">
+      @for (r of results; track r.id) {
+        <article>
+          <strong>{{ label(r.id) }}</strong>
+          <p>{{ r.ms }} ms · ok. {{ price.format(r.usd) }} USD</p>
+          @if (r.error) { <b>Błąd: {{ r.error }}</b> }
+          @else { <div class="text">{{ r.text || 'Brak tekstu' }}</div> }
+        </article>
+      }
+    </div>
+  } @else if (loading) {
+    <p role="status">Pobieram modele…</p>
+  } @else if (open) {
+    <p role="alert">Nie udało się pobrać modeli.</p>
+    <button type="button" (click)="load()">Spróbuj ponownie</button>
+  }
+</section>

@@ -17,6 +17,8 @@ async function check(browser) {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== 'https://test.local') return route.abort();
     if (pathname === '/api/auth/me') return route.fulfill({ json: { id: 1, email: 'test@example.org', is_admin: false } });
+    if (pathname === '/api/vocabulary') return route.fulfill({json:{terms:['Planimetria']}});
+    if (pathname === '/api/voice-settings') return route.fulfill({json:{server_audio:true}});
     if (pathname === '/api/calendar') return route.fulfill({json:[{id:'e', date:'2026-03-10', title:'Wizyta testowa'}]});
     if (pathname === '/api/notes') return route.fulfill({json:{
       task:[{id:'n', created_at:'2026-03-10T12:00', content:'Zadanie testowe'}],
@@ -74,6 +76,9 @@ async function check(browser) {
     await page.locator('.recording .record-wave').waitFor();
   };
   assert.equal(await toggle.isChecked(), false);
+  await page.getByText('Mój słownik', {exact:true}).click();
+  await page.waitForFunction(() => document.querySelector('.vocabulary textarea')?.value === 'Planimetria');
+  await page.getByText('Mój słownik', {exact:true}).click();
   await mic.click();
   await wake();
   assert.equal(await page.evaluate(() => sessions.length), 1);
@@ -225,6 +230,12 @@ async function check(browser) {
   assert.equal(posts.length, 2);
   assert.equal(posts[1].text, 'Kupić kawę');
   await page.locator('.heard').filter({hasText:'Odpowiedź przez HTTPS'}).waitFor();
+  await page.getByRole('button',{name:'Dyktuj notatkę'}).click();
+  await send.waitFor();
+  await send.click();
+  await page.waitForTimeout(350);
+  assert.equal(posts[2].wake_word, 'save');
+  assert(posts[2].data);
   assert.deepEqual(errors, []);
 }
 

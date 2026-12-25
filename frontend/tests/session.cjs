@@ -73,7 +73,7 @@ async function check(browser) {
   await page.locator('.heard').getByText('Test lektora', {exact: true}).waitFor();
   await page.locator('app-conversation').getByText('Test lektora', {exact: true}).waitFor();
   connection.send(JSON.stringify({type: 'speech', audio: null, timings: {text_to_speech: 1250}}));
-  await page.locator('details').click();
+  await page.locator('.conversation-panel details').click();
   await page.getByText(/Lektor: 1,25 s/).waitFor();
   assert.equal(await page.locator('.entry').count(), 1);
   connection.send(JSON.stringify({type: 'result', response_text: 'Test zapisu',

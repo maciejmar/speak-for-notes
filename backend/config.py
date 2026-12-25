@@ -9,14 +9,17 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     # API Keys
-    openai_api_key: str = ""
+    openai_api_key: str = Field("", repr=False)
+    groq_api_key: str = Field("", repr=False)
+    mistral_api_key: str = Field("", repr=False)
+    assemblyai_api_key: str = Field("", repr=False)
 
     # LLM – który dostawca jest główny; drugi służy jako fallback
     llm_primary: Literal["openai", "ollama"] = "openai"
 
     # OpenAI (FALLBACK_MODEL – stara nazwa zmiennej, nadal akceptowana)
     openai_model: str = Field(
-        "gpt-4o-mini", validation_alias=AliasChoices("openai_model", "fallback_model")
+        "gpt-6-luna", validation_alias=AliasChoices("openai_model", "fallback_model")
     )
     openai_timeout: float = 20.0
 
@@ -36,7 +39,7 @@ class Settings(BaseSettings):
     port: int = 8000
 
     # Models
-    whisper_model: str = "whisper-1"
+    whisper_model: str = "gpt-transcribe"
     embedding_model: str = "text-embedding-3-small"
     embedding_size: int = 1536
 

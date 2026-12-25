@@ -11,6 +11,9 @@ const AGENT_LABELS: Record<string, string> = {
   categorization: 'Kategoryzacja',
   research: 'Badanie tematu',
   response: 'Generowanie odpowiedzi',
+  transcription: 'Rozpoznawanie mowy',
+  overview: 'Analiza przekrojowa',
+  followup: 'Doprecyzowanie',
 };
 
 @Component({
@@ -21,7 +24,7 @@ const AGENT_LABELS: Record<string, string> = {
     <div class="cost-wrap">
       <div class="cost-header">
         <mat-icon>payments</mat-icon>
-        <span>Koszty LLM zewnętrznego</span>
+        <span>Szacunkowe koszty transkrypcji i analizy</span>
       </div>
 
       <div *ngIf="loading" class="spinner-wrap">
@@ -31,7 +34,7 @@ const AGENT_LABELS: Record<string, string> = {
       <ng-container *ngIf="!loading && summary as s">
         <div *ngIf="s.total_calls === 0" class="empty-state">
           <mat-icon>check_circle</mat-icon>
-          <p>Brak kosztów – nie było jeszcze wywołań<br>płatnego modelu {{ s.model }}.</p>
+          <p>Nie zarejestrowano jeszcze płatnych wywołań.</p>
         </div>
 
         <ng-container *ngIf="s.total_calls > 0">
@@ -39,7 +42,7 @@ const AGENT_LABELS: Record<string, string> = {
             <mat-card-content>
               <div class="total-amount">{{ s.total_cost_usd | number:'1.4-6' }} USD</div>
               <div class="total-sub">
-                {{ s.total_calls }} wywołań {{ s.model }} ·
+                {{ s.total_calls }} wywołań ·
                 {{ s.total_input_tokens }} tok. wej. / {{ s.total_output_tokens }} tok. wyj.
               </div>
             </mat-card-content>
@@ -65,7 +68,7 @@ const AGENT_LABELS: Record<string, string> = {
               </div>
               <div class="recent-meta">
                 {{ e.timestamp | date:'d MMM, HH:mm:ss' }} ·
-                {{ e.input_tokens }}/{{ e.output_tokens }} tok.
+                {{ e.model }}<ng-container *ngIf="e.input_tokens || e.output_tokens"> · {{ e.input_tokens }}/{{ e.output_tokens }} tok.</ng-container>
               </div>
             </mat-card-content>
           </mat-card>

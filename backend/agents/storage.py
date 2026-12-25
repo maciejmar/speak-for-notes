@@ -26,7 +26,7 @@ async def save_note_node(state: NotebookState) -> dict:
             {
                 "category": state.note_category or "general",
                 "content": state.note_content or state.transcription or "",
-                "raw_transcription": state.transcription or "",
+                "raw_transcription": (state.transcription or "") if state.keep_original else "",
                 "enrichment": state.enrichment or "",
             }
         )

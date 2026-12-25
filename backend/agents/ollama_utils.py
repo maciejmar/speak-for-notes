@@ -1,23 +1,17 @@
-"""Wywołania LLM z fallbackiem między OpenAI a lokalną Ollamą.
-
-- invoke_llm() – główny punkt wejścia dla agentów; kolejność dostawców
-  ustala settings.llm_primary ("openai" lub "ollama").
-- Rozwiązywanie nazwy modelu Ollama – jeśli skonfigurowany model nie jest
-  zainstalowany, używany jest dostępny zamiennik.
-- Śledzenie kosztów wywołań OpenAI w obrębie konta.
-"""
-
+"""Cloud routing for notebook agents, local Ollama fallback and tenant usage."""
 import asyncio
+import threading
 import json
 import logging
 import time
 from datetime import datetime
 from typing import Any, TypeVar
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, convert_to_openai_messages
 from langchain_core.runnables import Runnable
 from langchain_ollama import ChatOllama
-from langchain_openai import ChatOpenAI
+from backend.providers import LLM, api_key, settings_for_voice
+from backend.turn_usage import add_cost
 from pydantic import BaseModel
 import httpx
 
@@ -27,11 +21,7 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
-# Cennik OpenAI, USD za 1M tokenów (stan: lipiec 2026)
-# https://developers.openai.com/api/docs/pricing
-_PRICING: dict[str, dict[str, float]] = {
-    "gpt-4o-mini": {"input": 0.15, "output": 0.60},
-}
+_ledger_lock = threading.Lock()
 
 _resolved_model: str | None = None
 
@@ -111,26 +101,34 @@ async def _invoke_ollama(
         raise
 
 
-async def _invoke_openai(
+async def _invoke_cloud(
     messages: list[BaseMessage], schema: type[T] | None, temperature: float, agent_name: str
 ) -> Any:
-    chat = ChatOpenAI(
-        model=settings.openai_model,
-        api_key=settings.openai_api_key,
-        temperature=temperature,
-        timeout=settings.openai_timeout,
-        max_retries=1,
-    )
-    if schema is not None:
-        raw_result = await chat.with_structured_output(schema, include_raw=True).ainvoke(messages)
-        _record_cost(agent_name, raw_result["raw"].usage_metadata)
-        if raw_result.get("parsing_error") or raw_result["parsed"] is None:
-            raise ValueError(f"Niepoprawna odpowiedź strukturalna: {raw_result.get('parsing_error')}")
-        return raw_result["parsed"]
-
-    response = await chat.ainvoke(messages)
-    _record_cost(agent_name, response.usage_metadata)
-    return response
+    role = "analysis" if agent_name in {"analysis", "research", "response", "overview", "topic_overview"} else "simple"
+    model = settings_for_voice()[role]
+    provider = LLM[model].provider
+    key = api_key(provider)
+    if not key:
+        raise ValueError("Brak klucza API dla wybranego modelu.")
+    url = "https://api.openai.com/v1" if provider == "openai" else "https://api.groq.com/openai/v1"
+    payload = dict(model=model, messages=convert_to_openai_messages(messages))
+    if provider == "openai":
+        payload["store"] = False
+    if model == "gpt-4o-mini":
+        payload["temperature"] = temperature
+    else:
+        payload["reasoning_effort"] = "low" if provider == "groq" else "none"
+    if schema:
+        payload["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": schema.__name__, "schema": schema.model_json_schema(), "strict": False}}
+    async with httpx.AsyncClient(timeout=settings.openai_timeout) as client:
+        response = await client.post(url + "/chat/completions", json=payload,
+                                     headers={"Authorization": f"Bearer {key}"})
+        data = response.raise_for_status().json()
+    # Account for provider usage even when schema validation fails.
+    _record_cost(agent_name, data.get("usage"), model)
+    content = data["choices"][0]["message"]["content"]
+    return schema.model_validate_json(content) if schema else AIMessage(content=content)
 
 
 async def invoke_llm(
@@ -140,21 +138,13 @@ async def invoke_llm(
     temperature: float = 0,
     agent_name: str = "",
 ) -> Any:
-    """
-    Wywołaj LLM: najpierw dostawcę głównego (settings.llm_primary), a gdy
-    zawiedzie – drugiego. Domyślnie OpenAI jest główny (szybki, nie zajmuje
-    RAM/VRAM serwera), a lokalna Ollama służy jako zapas na wypadek awarii.
-
-    Zwraca obiekt schema (gdy podany) albo wiadomość AIMessage.
-    Koszt liczony jest dla każdego wywołania OpenAI (Ollama = 0).
-    """
-    async def openai() -> Any:
-        return await _invoke_openai(messages, schema, temperature, agent_name)
+    async def cloud() -> Any:
+        return await _invoke_cloud(messages, schema, temperature, agent_name)
 
     async def ollama() -> Any:
         return await _invoke_ollama(messages, schema, temperature)
 
-    providers = [("ollama", ollama), ("openai", openai)]
+    providers = [("ollama", ollama), ("cloud", cloud)]
     if settings.llm_primary != "ollama":
         providers.reverse()
 
@@ -163,44 +153,47 @@ async def invoke_llm(
         return await first()
     except Exception as e:
         logger.warning(
-            "%s zawiódł w '%s' (%s: %s) – przełączam na %s",
-            first_name, agent_name, type(e).__name__, e, second_name,
+            "%s zawiódł w '%s' (%s) – przełączam na %s",
+            first_name, agent_name, type(e).__name__, second_name,
         )
     return await second()
 
 
-def _record_cost(agent_name: str, usage: dict | None) -> None:
+def _record_cost(agent_name: str, usage: dict | None, model: str | None = None) -> None:
     if not usage:
         return
+    model = model or settings_for_voice()["simple"]
+    price = LLM[model]
+    inputs = usage.get("prompt_tokens", usage.get("input_tokens", 0))
+    outputs = usage.get("completion_tokens", usage.get("output_tokens", 0))
+    details = usage.get("prompt_tokens_details") or {}
+    cached = details.get("cached_tokens") or 0
+    writes = details.get("cache_write_tokens") or 0
+    surcharge = writes * 0.025 if model == "gpt-6-luna" else 0
+    long = model == "gpt-6-luna" and inputs > 272_000
+    cost = (((inputs - cached) * price.input + cached * price.cached + surcharge) * (2 if long else 1)
+            + outputs * price.output * (1.5 if long else 1)) / 1_000_000
+    record_usage(agent_name, model, cost, input_tokens=inputs, output_tokens=outputs, cached_tokens=cached,
+                 cache_write_tokens=writes)
 
-    model = settings.openai_model
-    price = _PRICING.get(model, {"input": 0.15, "output": 0.60})
-    input_tokens = usage.get("input_tokens", 0)
-    output_tokens = usage.get("output_tokens", 0)
-    cost = (input_tokens / 1_000_000) * price["input"] + (output_tokens / 1_000_000) * price["output"]
 
-    settings.user_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    entries = []
-    if settings.costs_file.exists():
-        entries = json.loads(settings.costs_file.read_text(encoding="utf-8"))
-
-    entries.append({
-        "timestamp": datetime.now().isoformat(),
-        "agent": agent_name,
-        "model": model,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cost_usd": round(cost, 6),
-    })
-    staging = settings.costs_file.with_suffix('.tmp')
-    staging.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
-    staging.replace(settings.costs_file)
-
-    logger.info("Koszt OpenAI (%s, %s): $%.6f", agent_name, model, cost)
+def record_usage(agent: str, model: str, usd: float, *, input_tokens=0, output_tokens=0, **details):
+    entry = dict(timestamp=datetime.now().isoformat(), agent=agent, model=model,
+                 input_tokens=input_tokens, output_tokens=output_tokens, cost_usd=usd, **details)
+    path = settings.costs_file
+    # One Uvicorn process; calls can arrive concurrently via workers and comparisons.
+    with _ledger_lock:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        entries = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        entries.append(entry)
+        staging = path.with_suffix(".tmp")
+        staging.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+        staging.replace(path)
+    add_cost(usd)
 
 
 def get_cost_summary() -> dict:
-    """Zagregowane statystyki kosztów wywołań fallbackowego LLM."""
+    """Zagregowane statystyki kosztów wywołań LLM i transkrypcji."""
     if not settings.costs_file.exists():
         return {
             "total_cost_usd": 0.0,
@@ -209,7 +202,7 @@ def get_cost_summary() -> dict:
             "total_output_tokens": 0,
             "by_agent": {},
             "recent": [],
-            "model": settings.openai_model,
+            "model": settings_for_voice()["simple"],
         }
 
     entries: list[dict] = json.loads(settings.costs_file.read_text(encoding="utf-8"))
@@ -229,5 +222,5 @@ def get_cost_summary() -> dict:
         "total_output_tokens": sum(e["output_tokens"] for e in entries),
         "by_agent": by_agent,
         "recent": list(reversed(entries[-20:])),
-        "model": settings.openai_model,
+        "model": settings_for_voice()["simple"],
     }

@@ -51,6 +51,14 @@ h2 { font-size: clamp(36px, 5vw, 78px); line-height: 1.1; letter-spacing: -.025e
 p { font-size: 15px; line-height: 1.5; margin-bottom: 0; }
 .actions, .options, label, button { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .actions { margin: 24px 0 8px; }
+button.direct { background: #171946; color: white; font-size: 15px; padding: 11px 15px; box-shadow: inset 0 0 0 1px #ffffff66; }
+button.direct:hover { background: #323673; }
+.vocabulary {
+  font-size: 15px; line-height: 1.4; max-width: 100%; margin-top: 8px;
+  summary { cursor: pointer; font-weight: 600; }
+  textarea { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; border-radius: 8px; padding: 8px; font: inherit; }
+  button { display: inline-flex; margin-right: 8px; }
+}
 button {
   font: 700 18px var(--font);
   border-radius: 40px;

@@ -4,6 +4,8 @@ Agent badawczy – wzbogaca notatki kategorii „thought" informacjami z interne
 Używa narzędzia MCP web_search do wyszukiwania informacji.
 """
 
+import re
+
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.agents.ollama_utils import invoke_llm
@@ -16,6 +18,10 @@ Pisz po polsku. Skup się na najważniejszych faktach i kontekście.
 Nie powtarzaj treści notatki – uzupełnij ją o nowe informacje."""
 
 
+def wants_research(text: str) -> bool:
+    return bool(re.match(r'^\s*(?:proszę[, ]+)?(?:sprawdź|wyszukaj|poszukaj) (?:w internecie|w sieci)\b', text, re.I))
+
+
 async def research_topic(state: NotebookState) -> dict:
     """
     Węzeł LangGraph: wyszukaj informacje o temacie myśli i wzbogać notatkę.
@@ -23,7 +29,7 @@ async def research_topic(state: NotebookState) -> dict:
     Wejście:  state.note_content
     Wyjście:  state.enrichment
     """
-    if state.error or not state.note_content:
+    if state.error or not state.note_content or not wants_research(state.transcription or ''):
         return {}
 
     try:
@@ -54,5 +60,6 @@ async def research_topic(state: NotebookState) -> dict:
 
         return {"enrichment": enrichment}
 
-    except Exception as e:
-        return {"enrichment": "", "error": f"Błąd badań: {e}"}
+    except Exception:
+        # Optional enrichment must not prevent saving the original note.
+        return {"enrichment": ""}

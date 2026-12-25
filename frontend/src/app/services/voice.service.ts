@@ -107,6 +107,7 @@ export class VoiceService implements OnDestroy {
   //    wstrzymane (pause/resume) – mikrofon nie słyszy wtedy syntezatora.
 
   startListening(): void {
+    this.singleTurn = false;
     if (!this.supported) {
       this.statusMsg$.next('Przeglądarka nie obsługuje rozpoznawania mowy. Użyj Chrome.');
       return;
@@ -119,7 +120,17 @@ export class VoiceService implements OnDestroy {
     this._startRecognition();
   }
 
+  private singleTurn = false;
+
+  dictate(type: 'save' | 'respond'): void {
+    if (this.paused || this.isRecording$.value || this.recordingPending) return;
+    this.singleTurn = !this.isListening$.value;
+    this.isListening$.next(true);
+    this._beginCapture(type);
+  }
+
   stopListening(): void {
+    this.singleTurn = false;
     this.isListening$.next(false);
     this.paused = false;
     this._clearRestart();
@@ -137,6 +148,7 @@ export class VoiceService implements OnDestroy {
 
   /** Wznów nasłuchiwanie – tylko jeśli użytkownik go nie wyłączył. */
   resume(): void {
+    if (this.singleTurn) return this.stopListening();
     this.paused = false;
     if (!this.isListening$.value || this.isRecording$.value || this.recordingPending) return;
     this._setListeningStatus();
@@ -423,7 +435,8 @@ export class VoiceService implements OnDestroy {
       this.activeWakeWord = null;
       this.statusMsg$.next('Brak dostępu do mikrofonu.');
       this.captureError.next('Nie udało się uruchomić nagrywania. Sprawdź dostęp do mikrofonu.');
-      this._scheduleRestart(1000);
+      if (this.singleTurn) this.stopListening();
+      else this._scheduleRestart(1000);
     }
   }
 

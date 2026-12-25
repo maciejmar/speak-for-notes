@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ModelsComponent } from './models.component';
 import { CostSummary } from '../../models/notebook.models';
 
 interface AdminUser {
@@ -26,7 +27,7 @@ function grosz(value: string): number | null {
 
 @Component({
   selector: 'app-admin',
-  imports: [FormsModule],
+  imports: [FormsModule, ModelsComponent],
   templateUrl: './admin.component.html',
   styleUrl: './admin.component.scss',
 })

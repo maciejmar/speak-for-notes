@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from backend.config import settings
 
@@ -28,6 +28,7 @@ def add_calendar_event(
     time: str = "",
     description: str = "",
     location: str = "",
+    daily_count: int = 1,
 ) -> str:
     """
     Dodaj wydarzenie do kalendarza.
@@ -38,6 +39,7 @@ def add_calendar_event(
         time: Godzina w formacie HH:MM (opcjonalnie).
         description: Opis wydarzenia (opcjonalnie).
         location: Miejsce wydarzenia (opcjonalnie).
+        daily_count: Liczba kolejnych dni w jednoznacznej serii (1–31).
 
     Returns:
         Potwierdzenie dodania z ID wydarzenia.
@@ -54,11 +56,20 @@ def add_calendar_event(
         "location": location,
     }
 
-    events.append(event)
-    _persist_events(events)
-
+    if not 1 <= daily_count <= 31:
+        raise ValueError('Nieprawidłowa długość serii')
     time_str = f" o {time}" if time else ""
     loc_str = f" w {location}" if location else ""
+    if daily_count > 1:
+        start = datetime.strptime(date, '%Y-%m-%d').date()
+        dates = [(start + timedelta(days=i)).isoformat() for i in range(daily_count)]
+        series_id = str(uuid.uuid4())
+        events.extend({**event, 'date': day, 'id': uuid.uuid4().hex[:8], 'series_id': series_id}
+                      for day in dates)
+        _persist_events(events)
+        return f'Zapisano „{title}” codziennie od {date} do {dates[-1]}{time_str}{loc_str}. Liczba terminów: {daily_count}.'
+    events.append(event)
+    _persist_events(events)
     return f"✅ Wydarzenie '{title}' dodane na {date}{time_str}{loc_str} (ID: {event['id']})"
 
 

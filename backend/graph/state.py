@@ -13,6 +13,8 @@ class NotebookState(BaseModel):
     # ── Wejście ─────────────────────────────────────────────────────────────
     audio_data: Optional[bytes] = None
     speak: bool = True
+    correction: bool = True
+    keep_original: bool = True
     # "followup" – odpowiedź na pytanie agenta (nagrana bez hasła aktywującego)
     wake_word_type: Literal["save", "respond", "followup"] = "save"
 

@@ -43,6 +43,8 @@ Zasady:
   i weź pod uwagę obie części
 
 Dla "add_calendar" wyekstrahuj dostępne pola kalendarza.
+Przy codziennych zajęciach podaj datę PIERWSZEGO wystąpienia. Datę „od jutra”
+licz od dzisiaj. Nie wymyślaj dodatkowych terminów ani nie zmieniaj godziny.
 Data powinna być w formacie YYYY-MM-DD jeśli możliwa, inaczej jako opis słowny.
 Nie zgaduj brakującego terminu – pozostaw calendar_date puste."""
 

@@ -21,6 +21,35 @@ class PrivateApiTest(unittest.TestCase):
         self.client = self.enterContext(TestClient(app, base_url=self.url,
                                                    headers={'origin': self.url}))
 
+    def test_private_vocabulary(self):
+        path = '/api/vocabulary'
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.register('terms@example.org')
+        self.assertEqual(self.client.put(path, json={'terms':['Łódź','łódź']}).json()['terms'], ['Łódź'])
+        self.assertEqual(self.client.put(path, json={'terms':['x'] * 51}).status_code, 422)
+        self.assertEqual(self.client.get(path).json()['terms'], ['Łódź'])
+        self.client.post('/api/auth/logout')
+        self.register('terms2@example.org')
+        self.assertEqual(self.client.get(path).json()['terms'], [])
+
+    def test_metered_turn_and_private_original(self):
+        from backend.turn_usage import add_cost
+        from backend.graph.state import CombinedIntentResult
+        self.register('meter@example.org')
+        uid = self.client.get('/api/auth/me').json()['id']
+        command = dict(account=uid, type='text', wake_word='save', speak=False, text='Dla uczniowie klasy 8')
+        async def predict(*args, **kwargs):
+            add_cost(0.000321)
+            return CombinedIntentResult(intent='save_note', content='Dla uczniów klasy 8.', category='general')
+        with patch('backend.agents.intent.invoke_llm', predict), patch('backend.rag.index_queue.enqueue'), \
+             patch('backend.main.settings_for_voice', create=True, return_value={'correction':True,'original':False,'show_cost':True}):
+            result = self.client.post('/api/voice', json=command).json()
+            self.assertEqual(result.get('cost_usd'), 0.000321)
+            self.assertEqual(result['saved_content'], 'Dla uczniów klasy 8.')
+            self.assertEqual(self.client.get('/api/notes').json()['general'][0]['raw_transcription'], '')
+            view = self.client.post('/api/voice', json={**command,'wake_word':'respond','text':'Otwórz kalendarz'}).json()
+            self.assertEqual(view['cost_usd'], 0)
+
     def test_voice_without_socket(self):
         path = '/api/voice'
         command = {'type':'text', 'wake_word':'respond', 'text':'Znajdź', 'speak':False, 'account':'other'}
