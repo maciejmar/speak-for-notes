@@ -26,7 +26,9 @@ class NotebookState(BaseModel):
     # Agent zadał pytanie i czeka na odpowiedź – frontend otworzy mikrofon bez hasła
     awaiting_reply: bool = False
     # Zakładka, którą frontend ma otworzyć („pokaż mi kalendarz”)
-    open_view: Optional[Literal["calendar", "notes", "costs"]] = None
+    open_view: Optional[Literal["calendar", "notes", "costs", "admin"]] = None
+    view_filter: Optional[Literal['all', 'event', 'note', 'task', 'address', 'thought', 'general']] = None
+    ui_action: Optional[str] = None
     search_query: Optional[str] = None
     search_results: Optional[str] = None
     # Co się zmieniło w danych – frontend odświeży tylko te widoki

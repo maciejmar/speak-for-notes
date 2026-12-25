@@ -121,12 +121,40 @@ class PrivateApiTest(unittest.TestCase):
         self.assertNotIn('paczki', self.client.get('/api/notes/search?q=paczki&semantic=false').json()['results'])
         self.assertEqual(self.client.get('/api/costs').json()['total_input_tokens'], 0)
 
+    def test_voice_views_and_filters(self):
+        self.register('views@example.org')
+        uid = self.client.get('/api/auth/me').json()['id']
+        denied = self.client.post('/api/voice', json=dict(account=uid, type='text',
+            wake_word='respond', speak=False, text='Otwórz panel administratora')).json()
+        self.assertIsNone(denied.get('open_view'))
+        self.assertIn('tylko dla administratora', denied['response_text'])
+        cases = [
+            ('Notatnik powiedz... Otwórzy kalendarz na zakładce Wydarzenia', 'calendar', 'event'),
+            ('Otwórz kalendarz i pokaż tylko notatki.', 'calendar', 'note'),
+            ('Pokaż notatki w kalendarzu', 'calendar', 'note'),
+            ('Przełącz kalendarz na wszystko', 'calendar', 'all'),
+            ('Przejdź do notatek na zakładkę Wydarzenia', 'notes', 'event'),
+            ('Pokaż notatki z kategorii Myśli', 'notes', 'thought'),
+            ('Pokaż moje zadania', 'notes', 'task'),
+            ('Otworz notatki adresy', 'notes', 'address'),
+            ('Pokaż ogólne', 'notes', 'general'),
+            ('Pokaż wszystkie notatki', 'notes', 'all'),
+            ('Przejdź do kosztów', 'costs', None),
+        ]
+        with patch('backend.agents.response.get_rag_context', side_effect=AssertionError), \
+             patch('backend.agents.response.retrieve_relevant_notes', side_effect=AssertionError):
+            for text, view, kind in cases:
+                with self.subTest(text=text):
+                    result = self.client.post('/api/voice', json=dict(account=uid, type='text',
+                        wake_word='respond', speak=False, text=text)).json()
+                    self.assertEqual((result.get('open_view'), result.get('view_filter')), (view, kind))
+
     def test_lossless_audio_transport(self):
         from unittest.mock import AsyncMock
 
         self.register('audio@example.org')
         body = bytes(range(256)) * 32
-        create = AsyncMock(return_value='Pokaż kalendarz')
+        create = AsyncMock(return_value='Otwórzy kalendarz na zakładce Wydarzenia')
         client = SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create)))
         with patch('backend.agents.transcription._client', client), self.client.websocket_connect(
             'wss://testserver/ws', subprotocols=['notebook.webm.v1']
@@ -137,6 +165,7 @@ class PrivateApiTest(unittest.TestCase):
             while packet['type'] == 'status':
                 packet = ws.receive_json()
             self.assertEqual(packet['open_view'], 'calendar')
+            self.assertEqual(packet['view_filter'], 'event')
             assert create.await_args is not None
             self.assertEqual(create.await_args.kwargs['file'].getvalue(), body)
             self.assertFalse(packet['audio'])

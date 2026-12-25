@@ -93,7 +93,7 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.close(code=4401)
         return
     with tenant.scope(user['id']):
-        await _conversation(websocket)
+        await _conversation(websocket, is_admin=user['is_admin'])
 
 
 class VoiceRequest(BaseModel):
@@ -123,7 +123,7 @@ _pending_http: dict[str, tuple[str, dict]] = {}
 
 
 @notebook.post('/api/voice')
-async def voice_http(command: VoiceRequest):
+async def voice_http(command: VoiceRequest, user: dict = Depends(accounts.current_user)):
     uid = tenant.user_id()
     if command.account != uid:
         raise HTTPException(401, 'Zmieniono konto.')
@@ -142,14 +142,14 @@ async def voice_http(command: VoiceRequest):
             raise HTTPException(409, 'Powtórz całe polecenie.')
         pending = _pending_http.pop(uid)[1]
     reply = HttpReply()
-    await _conversation(reply, command.model_dump(), pending)
+    await _conversation(reply, command.model_dump(), pending, is_admin=user['is_admin'])
     if reply.result is None:
         raise HTTPException(500, 'Brak potwierdzenia.')
     return reply.result
 
 
 async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = None,
-                        pending_action: dict | None = None):
+                        pending_action: dict | None = None, *, is_admin: bool = False):
     protocol = None
     if isinstance(websocket, WebSocket):
         protocol = 'notebook.webm.v1' if 'notebook.webm.v1' in websocket.scope.get('subprotocols', []) else None
@@ -278,6 +278,9 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
 
                 # LangGraph zwraca dict (AddableValuesDict), nie obiekt NotebookState
                 fs = final_state if isinstance(final_state, dict) else final_state.__dict__
+                if fs.get('open_view') == 'admin' and not is_admin:
+                    fs = {**fs, 'open_view': None, 'ui_action': None,
+                          'response_text': 'Panel jest dostępny tylko dla administratora.'}
 
                 # Zaktualizuj historię konwersacji (ostatnie 20 wypowiedzi)
                 conversation_messages = list(fs.get("messages", []))[-20:]
@@ -301,6 +304,8 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                     "enrichment": fs.get("enrichment"),
                     "awaiting_reply": bool(fs.get("awaiting_reply")),
                     "open_view": fs.get("open_view"),
+                    "view_filter": fs.get('view_filter'),
+                    "ui_action": fs.get('ui_action'),
                     "search_query": fs.get("search_query"),
                     "search_results": fs.get("search_results"),
                     "changed": _changed_views(fs),

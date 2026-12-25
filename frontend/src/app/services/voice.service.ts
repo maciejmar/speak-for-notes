@@ -8,7 +8,6 @@ import type {
   SpeechRecognitionEvent,
 } from './speech-recognition.types';
 
-export type NavView = 'calendar' | 'notes' | 'costs';
 
 export interface VoiceEvent {
   wakeWord: WakeWordType;
@@ -71,7 +70,7 @@ export class VoiceService implements OnDestroy {
   private isListening$ = new BehaviorSubject<boolean>(false);
   private isRecording$ = new BehaviorSubject<boolean>(false);
   private voiceEvent$ = new Subject<VoiceEvent>();
-  private navigate$ = new Subject<NavView>();
+
   readonly captureError = new Subject<string>();
   level = 0;
   private statusMsg$ = new BehaviorSubject<string>('Naciśnij mikrofon, aby aktywować');
@@ -79,8 +78,7 @@ export class VoiceService implements OnDestroy {
   readonly isListening = this.isListening$.asObservable();
   readonly isRecording = this.isRecording$.asObservable();
   readonly voiceEvent = this.voiceEvent$.asObservable();
-  /** Polecenie nawigacji („Notatnik, pokaż kalendarz”) – wykonywane bez serwera. */
-  readonly navigate = this.navigate$.asObservable();
+
   readonly statusMessage = this.statusMsg$.asObservable();
 
   // Hasła aktywujące. Web Speech API nie zawsze wstawia przecinek i polskie znaki.
@@ -88,15 +86,7 @@ export class VoiceService implements OnDestroy {
   // „powiedz” + polecenia zmian w notatkach – trafiają do agenta rozmowy
   private readonly WAKE_RESPOND_RE =
     /notatniku?,?\s+(powiedz|usu[ńn]|przenie[śs]|popraw|zmie[ńn]|przeczytaj|wpisz|dopisz)/;
-  // Nawigacja wykonywana od razu w przeglądarce, bez serwera
-  private readonly NAV_VERB_RE =
-    /notatniku?,?\s+(poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])/;
-  private readonly NAV_TARGET_RE = /(kalendarz|notat|koszt)/;
-  private readonly NAV_VIEWS: Record<string, NavView> = {
-    kalendarz: 'calendar',
-    notat: 'notes',
-    koszt: 'costs',
-  };
+
   // Wzorzec do wycinania hasła z transkrypcji Whisper
   private readonly STRIP_WAKE_REGEX =
     /^(notatniku?,\s*)?(zapisz|powiedz)[,:]?\s*/i;
@@ -280,35 +270,14 @@ export class VoiceService implements OnDestroy {
 
     // 1. Nawigacja: „Notatnik, pokaż kalendarz”, „Notatnik, przejdź do kosztów”
     // Nie ucinaj dopowiedzenia „o …” po częściowym wyniku „pokaż notatki”.
-    const search = /\bnotatniku?[\s,.:!?-]+((?:znajd[źżz]|wyszukaj|szukaj|poka[żz])(?=$|[\s,.:!?-]).*)$/i.exec(transcript);
-    if (search) {
-      if (isFinal) this.sendRecognizedCommand(search[1]);
-      return;
-    }
-    transcript = transcript.toLowerCase();
-    const nav = this.NAV_VERB_RE.exec(transcript);
+    const nav = /\bnotatniku?[\s,.:!?-]+((?:znajd[źżz]|wyszukaj|szukaj|poka[żz]|otw[óo]rzy?|przejd[źz]|prze[łl][ąa]cz|id[źz]|wybierz|wy[śs]wietl|ustaw|od[śs]wie[żz]|wyczy[śs][ćc]|w[łl][ąa]cz|wy[łl][ąa]cz|nie wygaszaj|zezw[óo]l)(?=$|[\s,.:!?-]).*)$/i.exec(transcript);
     if (nav) {
-      const rest = transcript.slice(nav.index + nav[0].length);
-      const target = this.NAV_TARGET_RE.exec(rest);
-      if (target) {
-        this.navigate$.next(this.NAV_VIEWS[target[1]]);
-        // Nowa sesja rozpoznawania – inaczej to samo polecenie wykryłoby się ponownie
-        this._stopRecognition();
-        this._scheduleRestart(300);
-        return;
-      }
-      // Cel jeszcze nie padł – czekamy na koniec zdania. Jeśli to nie nawigacja
-      // („pokaż mi zadania na jutro”), wysyłamy rozpoznany tekst do agenta –
-      // nagranie zaczęłoby się dopiero po tym, jak użytkownik już to powiedział.
-      if (isFinal) {
-        const command = transcript.slice(nav.index).trim();
-        this.sendRecognizedCommand(command);
-      }
+      if (isFinal) this.sendRecognizedCommand(nav[1]);
       return;
     }
 
     // 2. Hasła z nagraniem polecenia
-    if (this.WAKE_RESPOND_RE.test(transcript)) this._beginCapture('respond');
+    if (this.WAKE_RESPOND_RE.test(transcript.toLowerCase())) this._beginCapture('respond');
   }
 
   private sendRecognizedCommand(text: string, wakeWord: WakeWordType = 'respond'): void {

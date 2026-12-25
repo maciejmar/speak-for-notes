@@ -24,7 +24,7 @@ import { CostViewComponent } from './components/cost-view/cost-view.component';
 import { AdminComponent } from './components/admin/admin.component';
 import { PwaBannerComponent } from './components/pwa-banner/pwa-banner.component';
 import { AudioPlayerService } from './services/audio-player.service';
-import { NavView, VoiceService } from './services/voice.service';
+import { VoiceService } from './services/voice.service';
 import { WebSocketService } from './services/websocket.service';
 import { AppStatus, WsResult } from './models/notebook.models';
 
@@ -89,6 +89,8 @@ import { AppStatus, WsResult } from './models/notebook.models';
           <div *ngIf="!entries.length" class="examples">
             <p><b>„Notatnik, zapisz”</b>Spotkanie w piątek o 12:00.</p>
             <p><b>„Notatnik, powiedz”</b>Co mam w kalendarzu?</p>
+            <p><b>„Notatnik, otwórz kalendarz”</b>na zakładce Wydarzenia</p>
+            <p><b>„Notatnik, pokaż”</b>notatki z kategorii Myśli</p>
           </div>
           <details *ngIf="latency">
             <summary>Do wyświetlenia odpowiedzi · {{ latency.total }} s</summary>
@@ -150,6 +152,7 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('recorder', { read: ElementRef }) recorderElement!: ElementRef<HTMLElement>;
   @ViewChild('notesList') notesListRef!: NotesListComponent;
   @ViewChild('calendarView') calendarRef!: CalendarViewComponent;
+  @ViewChild(AdminComponent) adminRef?: AdminComponent;
   @ViewChild('costView') costRef!: CostViewComponent;
 
   entries: ConversationEntry[] = [];
@@ -249,8 +252,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.ws.messages.subscribe((msg) => this.handleWsMessage(msg))
     );
 
-    // Nawigacja głosowa wykonywana od razu („Notatnik, pokaż kalendarz”)
-    this.subs.add(this.voice.navigate.subscribe((view) => this.openView(view)));
+
     this.subs.add(this.voice.isRecording.subscribe(recording => {
       if (recording) this.showRecorder();
     }));
@@ -330,7 +332,8 @@ export class AppComponent implements OnInit, OnDestroy {
       this.refreshViews(msg.changed ?? []);
 
       // Agent może przełączyć zakładkę („pokaż mi kalendarz”)
-      if (msg.open_view) this.openView(msg.open_view);
+      if (msg.open_view) this.openView(msg.open_view, msg.view_filter);
+      if (msg.ui_action) this.applyVoiceAction(msg.ui_action);
       if (msg.open_view === 'notes' && msg.search_query != null) {
         this.notesListRef.searchAll(msg.search_query, msg.search_results);
       }
@@ -372,9 +375,52 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  private openView(view: NavView): void {
-    const tabs: Record<NavView, number> = { notes: 0, calendar: 1, costs: 2 };
+  private applyVoiceAction(action: string): void {
+    const tabs = ['notes', 'calendar', 'costs', 'admin'] as const;
+    switch (action) {
+      case 'next_tab': case 'prev_tab': {
+        const count = this.isAdmin() ? 4 : 3;
+        const delta = action === 'next_tab' ? 1 : -1;
+        this.openView(tabs[(this.activeTab + delta + count) % count]);
+        break;
+      }
+      case 'calendar_notes': this.openView('calendar', 'note'); break;
+      case 'refresh':
+        if (this.activeTab === 3) {
+          if (this.adminRef && !this.adminRef.editing && !this.adminRef.loading) this.adminRef.load();
+        } else this.refreshViews([tabs[this.activeTab]]);
+        this.openView(tabs[this.activeTab]);
+        break;
+      case 'clear': this.notesListRef.clearSearch(); this.openView('notes'); break;
+      case 'clear_filters': this.openView(this.activeTab === 1 ? 'calendar' : 'notes', 'all'); break;
+      case 'dark': case 'light':
+        if (this.dark !== (action === 'dark')) this.toggleTheme();
+        break;
+      case 'speech_on': case 'speech_off':
+        if (this.recorderRef.speak !== (action === 'speech_on')) this.recorderRef.toggleSpeech();
+        break;
+      case 'awake': case 'sleep':
+        this.keepAwake = action === 'awake';
+        void this.syncWake(true);
+        break;
+      case 'mic_off': this.voice.stopListening(); break;
+      case 'pause_700': case 'pause_1200': case 'pause_2000': this.voice.setSilence(action.slice(6)); break;
+    }
+  }
+
+  private openView(view: NonNullable<WsResult['open_view']>, filter?: WsResult['view_filter']): void {
+    const tabs = { notes: 0, calendar: 1, costs: 2, admin: 3 };
+    if (view === 'admin' && !this.isAdmin()) {
+      this.feedback = 'Panel jest dostępny tylko dla administratora.';
+      return;
+    }
     if (!(view in tabs)) return;
+    if (view === 'calendar' && (filter === 'event' || filter === 'note' || filter === 'all')) {
+      this.calendarRef.setFilter(filter);
+    } else if (view === 'notes' && filter && filter !== 'note') {
+      this.notesListRef.clearSearch();
+      this.notesListRef.selectCategory(filter === 'all' ? '' : filter);
+    }
     this.activeTab = tabs[view];
     // Przewiń również wtedy, gdy żądana zakładka już była aktywna.
     cancelAnimationFrame(this.scrollFrame);

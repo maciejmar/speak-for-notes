@@ -32,7 +32,9 @@ export interface WsResult {
   saved_id?: string;
   enrichment?: string;
   awaiting_reply?: boolean; // agent zadał pytanie – nasłuchuj odpowiedzi bez hasła
-  open_view?: 'calendar' | 'notes' | 'costs' | null; // przełącz zakładkę
+  open_view?: 'calendar' | 'notes' | 'costs' | 'admin' | null;
+  view_filter?: 'all' | 'note' | NoteCategory | null;
+  ui_action?: string | null;
   search_query?: string | null;
   changed?: Array<'notes' | 'calendar' | 'costs'>; // widoki do odświeżenia
   audio?: string; // base64 MP3

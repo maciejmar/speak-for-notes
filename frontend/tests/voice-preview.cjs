@@ -17,6 +17,8 @@ async function check(browser) {
     const { origin, pathname } = new URL(route.request().url());
     if (origin !== 'https://test.local') return route.abort();
     if (pathname === '/api/auth/me') return route.fulfill({ json: { id: 1, email: 'test@example.org', is_admin: false } });
+    if (pathname === '/api/calendar') return route.fulfill({json:[{id:'e', date:'2026-03-10', title:'Wizyta testowa'}]});
+    if (pathname === '/api/notes') return route.fulfill({json:{task:[{id:'n', created_at:'2026-03-10T12:00', content:'Zadanie testowe'}]}});
     if (pathname.startsWith('/api/')) return route.fulfill({ json: [] });
     return route.fulfill({ path: 'dist/speak-for-notes/browser' + (pathname === '/' ? '/index.html' : pathname) });
   });
@@ -156,6 +158,28 @@ async function check(browser) {
   socket.send(JSON.stringify({type:'result',transcription:'znajdż kawę',open_view:'notes',search_query:'kawę',search_results:'Kupić kawę',response_text:'Znaleziono: Kupić kawę'}));
   await page.locator('.rag-results').filter({hasText:'Kupić kawę'}).waitFor();
   assert.equal(await page.locator('.search-field input').inputValue(), 'kawę');
+  await page.waitForFunction(() => !sessions.at(-1).aborted && !sessions.at(-1).track);
+  await page.evaluate(() => sessions.at(-1).say('Notatnik, otwórz kalendarz'));
+  await page.waitForTimeout(100);
+  assert(await page.evaluate(() => !sessions.at(-1).aborted), 'interim must not discard filter');
+  await page.evaluate(() => sessions.at(-1).say('Notatnik, otwórz kalendarz na zakładce Wydarzenia', true));
+  await page.locator('.heard').filter({hasText:'na zakładce Wydarzenia'}).waitFor();
+  assert.equal(messages.at(-1).text, 'otwórz kalendarz na zakładce Wydarzenia');
+  for (const [kind,label] of [['event','Wydarzenia'],['note','Notatki'],['all','Wszystko']]) {
+    socket.send(JSON.stringify({type:'result',open_view:'calendar',view_filter:kind}));
+    const calendar = page.locator('app-calendar-view');
+    await calendar.locator('.mat-button-toggle-checked').filter({hasText:label}).waitFor();
+    await calendar.getByText('Wizyta testowa').waitFor({state:kind==='note'?'hidden':'visible'});
+    await calendar.getByText('Zadanie testowe').waitFor({state:kind==='event'?'hidden':'visible'});
+    assert((await calendar.locator('.cal-filter').boundingBox()).y < 600);
+  }
+  socket.send(JSON.stringify({type:'result',open_view:'notes',view_filter:'task'}));
+  await page.locator('.active-chip').filter({hasText:'Zadania'}).waitFor();
+  assert.equal(await page.locator('.search-field input').inputValue(), '');
+  socket.send(JSON.stringify({type:'result',ui_action:'dark'}));
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+  socket.send(JSON.stringify({type:'result',ui_action:'pause_1200'}));
+  await page.waitForFunction(() => document.querySelector('.pause-choice select').value === '1200');
   await page.setViewportSize({width:320,height:640});
   await page.getByLabel('Lektor', {exact:true}).check();
   await page.waitForFunction(() => !sessions.at(-1).aborted && !sessions.at(-1).track);

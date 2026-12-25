@@ -7,6 +7,25 @@ from backend.graph.state import NotebookState
 
 
 class Feedback(unittest.IsolatedAsyncioTestCase):
+    def test_ui_shortcuts(self):
+        from backend.agents.navigation import navigation
+        for text, action in [('Włącz lektora', 'speech_on'), ('Wyłącz lektora', 'speech_off'),
+                             ('Ustaw ciszę na 1,2 sekundy', 'pause_1200'), ('Włącz tryb ciemny', 'dark'),
+                             ('Wyczyść wyszukiwanie', 'clear'), ('Odśwież kalendarz', 'refresh'),
+                             ('Nie wygaszaj ekranu', 'awake'), ('Wyczyść filtry', 'clear_filters')]:
+            result = navigation(text)
+            assert result is not None, text
+            self.assertEqual(result[1]['ui_action'], action)
+        for text, action in [('Przejdź do następnej zakładki', 'next_tab'),
+                             ('Otwórz poprzednią kartę', 'prev_tab'),
+                             ('Przełącz filtr na notatki', 'calendar_notes')]:
+            result = navigation(text)
+            assert result is not None, text
+            self.assertEqual(result[1]['ui_action'], action)
+        for text in ['Pokaż notatki o urlopie', 'Pokaż wydarzenia na jutro', 'Nie otwieraj kalendarza',
+                     'Zapisz otwórz kalendarz', 'Znajdź moje myśli']:
+            self.assertIsNone(navigation(text))
+
     async def test_search_reads_matches(self):
         for command in ('Znajdż mi notatkę o rowerze.', 'Znajdź, w notatkach rowerze', 'Powiedz, znajdz rowerze', 'Pokaż notatki o rowerze'):
             with self.subTest(command=command), patch('backend.agents.response.retrieve_relevant_notes', new_callable=AsyncMock) as fetch, patch('backend.agents.response.get_rag_context', side_effect=AssertionError):

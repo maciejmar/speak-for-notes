@@ -15,6 +15,7 @@ from gtts import gTTS
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from backend.agents import note_actions
+from backend.agents.navigation import navigation
 from backend.agents.intent import _WEEKDAYS_PL
 from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import NotebookState, ReplyResult
@@ -138,25 +139,6 @@ _SEARCH = re.compile(
 )
 
 
-_NAV_RE = re.compile(
-    r"\b(poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])\w*\b.*?"
-    r"\b(kalendarz|notat|koszt)\w*[.?!\s]*$",
-    re.IGNORECASE,
-)
-_NAV_VIEW = {"kalendarz": ("calendar", "Otwieram kalendarz."),
-             "notat": ("notes", "Otwieram notatki."),
-             "koszt": ("costs", "Otwieram koszty.")}
-
-
-def _navigation(text: str) -> tuple[str, str] | None:
-    """Proste polecenie „pokaż kalendarz” / „przejdź do kosztów” – bez wywołania LLM."""
-    m = _NAV_RE.search(text)
-    # Tylko krótkie polecenia – dłuższe zdanie może zawierać pytanie lub inne prośby
-    if not m or len(text.split()) > 7:
-        return None
-    return _NAV_VIEW[m.group(2).lower()]
-
-
 def _turn(state: NotebookState, answer: str, **extra) -> dict:
     """Wynik tury + dopisanie wypowiedzi do historii rozmowy."""
     said = state.utterance or state.transcription or ""
@@ -182,6 +164,12 @@ async def generate_response(state: NotebookState) -> dict:
     if not state.transcription:
         return _turn(state, "Nie usłyszałem, powtórz proszę.")
 
+    if state.wake_word_type == 'respond':
+        nav = navigation(state.transcription)
+        if nav:
+            answer, fields = nav
+            return _turn(state, answer, **fields)
+
     search = _SEARCH.match(state.transcription.strip())
     if search and state.wake_word_type == "respond":
         query = search.group(1).rstrip(".?! ")
@@ -200,10 +188,6 @@ async def generate_response(state: NotebookState) -> dict:
         return _turn(state, answer, open_view='notes', search_query=query,
                      search_results=format_search_results(docs))
 
-    nav = _navigation(state.transcription)
-    if nav and state.wake_word_type != "save":
-        view, answer = nav
-        return _turn(state, answer, open_view=view)
 
     try:
         rag_context = await get_rag_context(state.transcription, k=4)
