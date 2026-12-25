@@ -125,6 +125,12 @@
   font-size: 0.8rem;
   ::ng-deep .mat-button-toggle-label-content { padding-inline: 8px; font-size: 13px; }
   .mat-button-toggle-checked { background: var(--paper); color: var(--blue); }
+  @media (max-width: 440px) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: stretch;
+    .mat-button-toggle { min-width: 0; }
+  }
 }
 
 .day-group {

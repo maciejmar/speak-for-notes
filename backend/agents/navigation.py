@@ -65,7 +65,7 @@ def navigation(text: str) -> tuple[str, dict] | None:
         view = 'calendar'
         targets.remove(view)
         targets = ['note' if t == 'notes' else t for t in targets]
-        allowed = {'note', 'event', 'all'}
+        allowed = {'note', 'event', 'task', 'all'}
     elif targets in (['costs'], ['admin']):
         view = targets.pop()
         allowed = set()

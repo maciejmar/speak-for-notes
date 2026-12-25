@@ -15,7 +15,7 @@ import {
 import { NotesApiService } from '../../services/notes-api.service';
 
 type ItemKind = 'event' | 'note';
-type Filter = 'all' | ItemKind;
+type Filter = 'all' | 'task' | ItemKind;
 
 interface CalendarItem {
   kind: ItemKind;
@@ -54,11 +54,13 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
       <mat-button-toggle-group
         class="cal-filter"
+        aria-label="Filtr kalendarza"
         [value]="filter"
         (change)="setFilter($event.value)"
       >
         <mat-button-toggle value="all">Wszystko</mat-button-toggle>
         <mat-button-toggle value="event">Wydarzenia</mat-button-toggle>
+        <mat-button-toggle value="task">Zadania</mat-button-toggle>
         <mat-button-toggle value="note">Notatki</mat-button-toggle>
       </mat-button-toggle-group>
 
@@ -167,7 +169,7 @@ export class CalendarViewComponent implements OnInit {
       byDay.get(key)!.push(item);
     };
 
-    if (this.filter !== 'note') {
+    if (this.filter === 'all' || this.filter === 'event') {
       const cfg = CATEGORY_CONFIG.event;
       for (const e of this.events) {
         const key = ISO_DATE.test(e.date) ? e.date : '';
@@ -190,6 +192,7 @@ export class CalendarViewComponent implements OnInit {
 
     if (this.filter !== 'event') {
       for (const n of this.notes) {
+        if (this.filter === 'task' && n.category !== 'task') continue;
         // created_at to lokalny czas serwera bez strefy – bierzemy datę i godzinę
         // wprost z napisu, żeby przeglądarka nie przesuwała dnia.
         const key = n.created_at.slice(0, 10);

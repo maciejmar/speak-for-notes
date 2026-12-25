@@ -132,6 +132,8 @@ class PrivateApiTest(unittest.TestCase):
             ('Notatnik powiedz... Otwórzy kalendarz na zakładce Wydarzenia', 'calendar', 'event'),
             ('Otwórz kalendarz i pokaż tylko notatki.', 'calendar', 'note'),
             ('Pokaż notatki w kalendarzu', 'calendar', 'note'),
+            ('Otwórz kalendarz na zakładce Zadania', 'calendar', 'task'),
+            ('Pokaż zadania w kalendarzu', 'calendar', 'task'),
             ('Przełącz kalendarz na wszystko', 'calendar', 'all'),
             ('Przejdź do notatek na zakładkę Wydarzenia', 'notes', 'event'),
             ('Pokaż notatki z kategorii Myśli', 'notes', 'thought'),

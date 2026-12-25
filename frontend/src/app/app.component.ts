@@ -415,7 +415,7 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     if (!(view in tabs)) return;
-    if (view === 'calendar' && (filter === 'event' || filter === 'note' || filter === 'all')) {
+    if (view === 'calendar' && (filter === 'event' || filter === 'note' || filter === 'task' || filter === 'all')) {
       this.calendarRef.setFilter(filter);
     } else if (view === 'notes' && filter && filter !== 'note') {
       this.notesListRef.clearSearch();
