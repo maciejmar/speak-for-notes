@@ -158,6 +158,10 @@ async def search_notes_semantic(
 
     docs = await retrieve_relevant_notes(query, k=limit, category_filter=category,
                                          semantic=semantic, report=report)
+    return format_search_results(docs)
+
+
+def format_search_results(docs) -> str:
     if not docs:
         return "Nie znaleziono pasujących notatek."
     results = []

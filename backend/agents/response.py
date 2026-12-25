@@ -19,7 +19,8 @@ from backend.agents.intent import _WEEKDAYS_PL
 from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import NotebookState, ReplyResult
 from backend.mcp.tools.calendar_tool import get_calendar_events
-from backend.rag.retriever import get_rag_context, notes_overview
+from backend.mcp.tools.notes_tool import format_search_results
+from backend.rag.retriever import get_rag_context, notes_overview, retrieve_relevant_notes
 
 _RESPOND_SYSTEM = """Jesteś inteligentnym asystentem głosowym „Notatnik". Rozmawiasz
 po polsku. Masz dostęp do notatek i kalendarza użytkownika, odpowiadasz na jego
@@ -130,8 +131,8 @@ def _calendar_overview(days_back: int = 7, max_upcoming: int = 15) -> str:
 
 
 _SEARCH = re.compile(
-    r"^(?:powiedz[,.:]?\s+)?(?:prosz[ęe]\s+)?"
-    r"(?:(?:wyszukaj|szukaj|znajd[źz])\b(?:\s+mi)?(?:\s+(?:w\s+)?notatk\w*)?"
+    r"^(?:notatniku?[,.:]?\s+)?(?:powiedz[,.:]?\s+)?(?:prosz[ęe]\s+)?"
+    r"(?:(?:wyszukaj|szukaj|znajd[źżz])\b[,.:]?(?:\s+mi)?(?:\s+moje)?(?:\s+(?:w\s+)?notat(?:k\w*|ek))?"
     r"|poka[żz]\s+(?:mi\s+)?(?:moje\s+)?notatk\w*)"
     r"(?:\s+(?:o|na temat|dotycz[ąa]ce)\b)?[\s,:-]*(.*)$", re.IGNORECASE,
 )
@@ -184,8 +185,20 @@ async def generate_response(state: NotebookState) -> dict:
     search = _SEARCH.match(state.transcription.strip())
     if search and state.wake_word_type == "respond":
         query = search.group(1).rstrip(".?! ")
-        answer = "Szukam w notatkach." if query else "Otwieram notatki."
-        return _turn(state, answer, open_view="notes", search_query=query)
+        if not query:
+            if re.search(r'\b(?:wyszukaj|szukaj|znajd[źżz])\b', state.transcription, re.I):
+                return _turn(state, 'Czego szukać w notatkach?', awaiting_reply=True,
+                             pending_action={'type': 'search'})
+            return _turn(state, 'Otwieram notatki.', open_view='notes', search_query='')
+        docs = await retrieve_relevant_notes(query, k=20)
+        answer = f'Szukam: {query}. '
+        if docs:
+            best = docs[0].page_content
+            answer += 'Najlepsze dopasowanie: ' + (best[:300] + '…' if len(best) > 300 else best)
+        else:
+            answer += 'Nie znalazłem pasujących notatek.'
+        return _turn(state, answer, open_view='notes', search_query=query,
+                     search_results=format_search_results(docs))
 
     nav = _navigation(state.transcription)
     if nav and state.wake_word_type != "save":
@@ -264,6 +277,16 @@ async def _handle_actions(state: NotebookState, reply: ReplyResult, extra: dict)
     )
 
 
+def spoken_reply(state: NotebookState) -> str:
+    if state.intent == 'save_note' and state.saved_id and not state.error:
+        return state.note_content or state.transcription or ''
+    text = state.response_text or ''
+    heard = state.utterance or state.transcription
+    if heard and not state.search_query and state.wake_word_type == 'respond':
+        return f'Rozumiem: {heard}. {text}'
+    return text
+
+
 async def text_to_speech(state: NotebookState) -> dict:
     """
     Węzeł LangGraph: konwertuj response_text na audio MP3 (gTTS).
@@ -272,9 +295,7 @@ async def text_to_speech(state: NotebookState) -> dict:
     Wyjście:  state.tts_audio (bytes MP3)
     """
     # Potwierdzenie z ID i kategorią pozostaje w historii, nie w nagraniu.
-    text = state.response_text
-    if state.intent == "save_note" and state.saved_id is not None and not state.error:
-        text = state.note_content or state.transcription
+    text = spoken_reply(state)
     if not text or not state.speak:
         return {}
 

@@ -80,6 +80,11 @@ async def resolve_followup(state: NotebookState) -> dict:
         # Nic nie usłyszeliśmy – akcja dalej czeka
         return {"wake_word_type": "respond"}
 
+    if pending.get('type') == 'search':
+        if _CANCEL_RE.search(reply):
+            return {'intent': 'cancelled', 'response_text': 'Anulowano wyszukiwanie.', 'pending_action': None}
+        return {'wake_word_type': 'respond', 'utterance': reply, 'transcription': 'Znajdź ' + reply,
+                'pending_action': None}
     original = pending.get("transcription", "")
     action = await _decide(pending.get("question", ""), original, reply)
 

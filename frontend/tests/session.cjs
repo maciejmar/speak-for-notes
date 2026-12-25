@@ -70,7 +70,8 @@ async function check(browser) {
   await page.locator('.connection.online').waitFor({state: 'attached'});
   connection.send(JSON.stringify({type: 'result', response_text: 'Test lektora',
     audio_pending: true, timings: {transcribe_audio: 900, classify_intent: 250}}));
-  await page.getByText('Test lektora', {exact: true}).waitFor();
+  await page.locator('.heard').getByText('Test lektora', {exact: true}).waitFor();
+  await page.locator('app-conversation').getByText('Test lektora', {exact: true}).waitFor();
   connection.send(JSON.stringify({type: 'speech', audio: null, timings: {text_to_speech: 1250}}));
   await page.locator('details').click();
   await page.getByText(/Lektor: 1,25 s/).waitFor();

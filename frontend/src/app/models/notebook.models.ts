@@ -21,6 +21,8 @@ export interface WsMessage {
 export interface WsResult {
   type: 'result' | 'status' | 'error' | 'speech';
   audio_pending?: boolean;
+  speech_text?: string;
+  search_results?: string;
   timings?: Record<string, number>;
   // result
   transcription?: string;

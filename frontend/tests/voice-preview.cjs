@@ -64,8 +64,9 @@ async function check(browser) {
   const preview = page.locator('.live-preview');
   const wake = async () => {
     await page.waitForFunction(() => sessions.length && !sessions.at(-1).aborted && !sessions.at(-1).track);
-    await page.evaluate(() => sessions.at(-1).say('Notatnik, zapisz'));
+    await page.evaluate(() => sessions.at(-1).say('Notatnik, zapisz', true));
     await send.waitFor();
+    await page.locator('.recording .record-wave').waitFor();
   };
   assert.equal(await toggle.isChecked(), false);
   await mic.click();
@@ -137,6 +138,42 @@ async function check(browser) {
   await mic.click();
   await send.waitFor({ state: 'hidden' });
   assert.equal(messages.length, 1);
+  assert.deepEqual(errors, []);
+  await mic.click();
+  await page.waitForFunction(() => !sessions.at(-1).aborted && !sessions.at(-1).track);
+  await page.evaluate(() => sessions.at(-1).say('Notatnik, zapisz'));
+  await page.waitForTimeout(100);
+  assert.equal(await send.count(), 0);
+  await page.evaluate(() => sessions.at(-1).say('Notatnik, zapisz Kupić kawę', true));
+  await page.locator('.heard').filter({hasText:'Kupić kawę'}).waitFor();
+  assert.equal(messages.at(-1).text, 'Kupić kawę');
+  assert.equal(messages.at(-1).wake_word, 'save');
+  socket.send(JSON.stringify({type:'result',intent:'save_note',saved_id:'1',transcription:'Kupić kawę',response_text:'Zapisano.'}));
+  await page.waitForFunction(() => !sessions.at(-1).aborted && !sessions.at(-1).track);
+  await page.evaluate(() => sessions.at(-1).say('Notatnik, powiedz, znajdż kawę', true));
+  await page.locator('.heard').filter({hasText:'znajdż kawę'}).waitFor();
+  assert.equal(messages.at(-1).text, 'znajdż kawę');
+  socket.send(JSON.stringify({type:'result',transcription:'znajdż kawę',open_view:'notes',search_query:'kawę',search_results:'Kupić kawę',response_text:'Znaleziono: Kupić kawę'}));
+  await page.locator('.rag-results').filter({hasText:'Kupić kawę'}).waitFor();
+  assert.equal(await page.locator('.search-field input').inputValue(), 'kawę');
+  await page.setViewportSize({width:320,height:640});
+  await page.getByLabel('Lektor', {exact:true}).check();
+  await page.waitForFunction(() => !sessions.at(-1).aborted && !sessions.at(-1).track);
+  await page.evaluate(() => {
+    window.spoken = [];
+    speechSynthesis.speak = u => { spoken.push(u.text); u.onend(); };
+    sessions.at(-1).say('Notatnik, znajdź kawę', true);
+  });
+  await page.locator('.heard').filter({hasText:'znajdź kawę'}).waitFor();
+  socket.send(JSON.stringify({type:'result',open_view:'notes',search_query:'kawę',search_results:'Kupić kawę '+ 'x'.repeat(250),speech_text:'Szukam: kawę. Kupić kawę',audio_pending:true}));
+  socket.send(JSON.stringify({type:'speech',audio:null}));
+  await page.waitForFunction(() => window.spoken?.length && !sessions.at(-1).aborted);
+  assert.deepEqual(await page.evaluate(() => spoken), ['Szukam: kawę. Kupić kawę']);
+  assert(await page.evaluate(() => [document.documentElement, document.querySelector('.mat-mdc-tab-body-active .mat-mdc-tab-body-content')].every(e=>e.scrollWidth<=e.clientWidth)));
+  await page.evaluate(() => { window.quiet = true; sessions.at(-1).say('Notatnik, powiedz', true); });
+  await page.waitForTimeout(2400);
+  const wave = await page.locator('.record-wave').boundingBox();
+  assert(wave && wave.y >= 0 && wave.y + wave.height < 640, 'recording visible after search and initial silence');
   assert.deepEqual(errors, []);
 }
 

@@ -141,6 +141,9 @@ async def classify_intent(state: NotebookState) -> dict:
         return update
 
     except Exception as e:
+        if state.wake_word_type == 'save' and state.transcription.strip():
+            # Wyraźne „zapisz”: w razie awarii analizy zachowaj tekst bez zmian.
+            return {'intent': 'save_note', 'note_category': 'general', 'note_content': state.transcription}
         return {"intent": "unknown", "error": f"Błąd klasyfikacji: {e}"}
 
 

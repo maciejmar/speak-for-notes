@@ -76,6 +76,17 @@ class PrivateApiTest(unittest.TestCase):
             while result['type'] == 'status':
                 result = ws.receive_json()
             self.assertTrue(result.get('saved_id'), result)
+            with patch('backend.rag.retriever._semantic_scores', return_value={}):
+                for wake, command in [('respond', 'Znajdź paczki'), ('respond', 'Znajdź'), ('followup', 'paczki')]:
+                    ws.send_json({'type': 'text', 'text': command, 'wake_word': wake, 'speak': False})
+                    result = ws.receive_json()
+                    while result['type'] == 'status':
+                        result = ws.receive_json()
+                    if command == 'Znajdź':
+                        self.assertTrue(result.get('awaiting_reply'), result)
+                    else:
+                        self.assertIn('Odbiór paczki', result.get('search_results') or '', result)
+                        self.assertIn('Odbiór paczki', result['response_text'])
         self.assertIn('paczki', self.client.get('/api/notes/search?q=paczki&semantic=false').text)
         self.assertEqual(self.client.get('/api/costs').json()['total_input_tokens'], 100)
         self.client.post('/api/auth/logout')

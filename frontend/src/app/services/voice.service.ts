@@ -72,7 +72,8 @@ export class VoiceService implements OnDestroy {
   private isRecording$ = new BehaviorSubject<boolean>(false);
   private voiceEvent$ = new Subject<VoiceEvent>();
   private navigate$ = new Subject<NavView>();
-  readonly noteSearch = new Subject<string>();
+  readonly captureError = new Subject<string>();
+  level = 0;
   private statusMsg$ = new BehaviorSubject<string>('Naciśnij mikrofon, aby aktywować');
 
   readonly isListening = this.isListening$.asObservable();
@@ -83,7 +84,7 @@ export class VoiceService implements OnDestroy {
   readonly statusMessage = this.statusMsg$.asObservable();
 
   // Hasła aktywujące. Web Speech API nie zawsze wstawia przecinek i polskie znaki.
-  private readonly WAKE_SAVE_RE = /notatniku?,?\s+zapisz/;
+  private readonly WAKE_COMMAND = /\bnotatniku?[\s,.:!?-]+(zapisz|powiedz)(?=$|[\s,.:!?-])[\s,.:!?-]*/i;
   // „powiedz” + polecenia zmian w notatkach – trafiają do agenta rozmowy
   private readonly WAKE_RESPOND_RE =
     /notatniku?,?\s+(powiedz|usu[ńn]|przenie[śs]|popraw|zmie[ńn]|przeczytaj|wpisz|dopisz)/;
@@ -225,7 +226,6 @@ export class VoiceService implements OnDestroy {
         const transcript = results
           .map((r) => r[0].transcript)
           .join(' ')
-          .toLowerCase()
           .trim();
         const isFinal = results.length > 0 && results[results.length - 1].isFinal;
         this._checkForWakeWord(transcript, isFinal);
@@ -265,36 +265,28 @@ export class VoiceService implements OnDestroy {
 
     // Nie przełączaj na MediaRecorder w połowie zdania „Notatnik, powiedz, pokaż…”.
     // Samo zakończone „powiedz” nadal rozpoczyna nagrywanie po pauzie.
-    const prefix = /notatniku?[,.:]?\s+powiedz\b[\s,.:?!-]*/.exec(transcript);
+    const prefix = this.WAKE_COMMAND.exec(transcript);
     if (prefix) {
       if (!isFinal) return;
       const command = transcript.slice(prefix.index + prefix[0].length).trim();
+      const kind = prefix[1].toLowerCase() === 'zapisz' ? 'save' : 'respond';
       if (!command) {
-        this._beginCapture('respond');
+        this._beginCapture(kind);
         return;
       }
-      if (!/^(?:znajd[źz]|wyszukaj|szukaj|poka[żz]|otw[óo]rz|przejd[źz]|prze[łl][ąa]cz|id[źz])(?:\s|$)/.test(command)) {
-        this.sendRecognizedCommand(command);
-        return;
-      }
-      transcript = `notatnik ${command}`;
+      this.sendRecognizedCommand(command, kind);
+      return;
     }
 
     // 1. Nawigacja: „Notatnik, pokaż kalendarz”, „Notatnik, przejdź do kosztów”
     // Nie ucinaj dopowiedzenia „o …” po częściowym wyniku „pokaż notatki”.
-    const search = /notatniku?,?\s+(?:znajd[źz]|wyszukaj|szukaj)(?:\s+(.*))?$/.exec(transcript);
-    const nav = this.NAV_VERB_RE.exec(transcript);
-    if (search || (nav && nav[1].startsWith('poka') && /notatk/.test(transcript.slice(nav.index + nav[0].length)))) {
-      if (!isFinal) return;
-      const rest = search ? (search[1] ?? '') : transcript.slice(nav!.index + nav![0].length);
-      const query = rest.trim().replace(/^(?:mi\s+)?(?:moje\s+)?(?:w\s+)?notatk\S*\s*/i, '')
-        .replace(/^(?:o|na temat|dotycz[ąa]ce)\s+/i, '').replace(/[.?!]+$/, '').trim();
-      this._stopRecognition();
-      this.navigate$.next('notes');
-      this.noteSearch.next(query);
-      this._scheduleRestart(300);
+    const search = /\bnotatniku?[\s,.:!?-]+((?:znajd[źżz]|wyszukaj|szukaj|poka[żz])(?=$|[\s,.:!?-]).*)$/i.exec(transcript);
+    if (search) {
+      if (isFinal) this.sendRecognizedCommand(search[1]);
       return;
     }
+    transcript = transcript.toLowerCase();
+    const nav = this.NAV_VERB_RE.exec(transcript);
     if (nav) {
       const rest = transcript.slice(nav.index + nav[0].length);
       const target = this.NAV_TARGET_RE.exec(rest);
@@ -316,19 +308,14 @@ export class VoiceService implements OnDestroy {
     }
 
     // 2. Hasła z nagraniem polecenia
-    const type: WakeWordType | null = this.WAKE_SAVE_RE.test(transcript)
-      ? 'save'
-      : this.WAKE_RESPOND_RE.test(transcript)
-        ? 'respond'
-        : null;
-    if (type) this._beginCapture(type);
+    if (this.WAKE_RESPOND_RE.test(transcript)) this._beginCapture('respond');
   }
 
-  private sendRecognizedCommand(text: string): void {
+  private sendRecognizedCommand(text: string, wakeWord: WakeWordType = 'respond'): void {
     this._stopRecognition();
     this.paused = true;
     this.statusMsg$.next('Przetwarzam...');
-    this.voiceEvent$.next({ wakeWord: 'respond', text });
+    this.voiceEvent$.next({ wakeWord, text });
   }
 
   private _beginCapture(type: WakeWordType): void {
@@ -404,6 +391,7 @@ export class VoiceService implements OnDestroy {
 
       // Web Audio API do detekcji ciszy (VAD)
       this.audioContext = new AudioContext();
+      if (this.audioContext.state === 'suspended') void this.audioContext.resume().catch(() => {});
       const source = this.audioContext.createMediaStreamSource(stream);
       this.analyser = this.audioContext.createAnalyser();
       this.analyser.fftSize = 512;
@@ -420,7 +408,10 @@ export class VoiceService implements OnDestroy {
       };
 
       this.mediaRecorder.onerror = () => {
-        if (id === this.captureId) this._stopRecording(false);
+        if (id === this.captureId) {
+          this._stopRecording(false);
+          this.captureError.next('Nagrywanie zostało przerwane. Spróbuj ponownie.');
+        }
       };
       this.mediaRecorder.onstop = () => {
         // Zwolnij mikrofon (gaśnie wskaźnik nagrywania w przeglądarce/systemie)
@@ -436,12 +427,13 @@ export class VoiceService implements OnDestroy {
 
         this.zone.run(() => {
           this.isRecording$.next(false);
-          if (wakeWord && blob.size > 1000) {
+          if (wakeWord && blob.size > 0) {
             // Czekamy na odpowiedź serwera – AppComponent wywoła resume()
             this.paused = true;
             this.statusMsg$.next('Przetwarzam...');
             this.voiceEvent$.next({ wakeWord, audioBlob: blob });
           } else {
+            if (wakeWord) this.captureError.next('Brak nagrania. Powtórz po pojawieniu się czerwonej fali.');
             this.resume();
           }
         });
@@ -461,6 +453,7 @@ export class VoiceService implements OnDestroy {
       this.recordingPending = false;
       this.activeWakeWord = null;
       this.statusMsg$.next('Brak dostępu do mikrofonu.');
+      this.captureError.next('Nie udało się uruchomić nagrywania. Sprawdź dostęp do mikrofonu.');
       this._scheduleRestart(1000);
     }
   }
@@ -490,24 +483,25 @@ export class VoiceService implements OnDestroy {
     const dataArray = new Float32Array(this.analyser!.fftSize);
     let silenceStart: number | null = null;
     let heardSpeech = false;
-    const isFollowup = this.activeWakeWord === 'followup';
 
-    // Odpowiedź na pytanie: bez mowy przez kilka sekund → rezygnujemy (bez wysyłania)
-    if (isFollowup) {
-      this.vadTimer = setTimeout(() => {
-        if (!heardSpeech) this._stopRecording(false);
-      }, FOLLOWUP_WAIT_MS);
-    }
+
+    this.vadTimer = setTimeout(() => {
+      if (!heardSpeech && this.audioContext?.state === 'running') {
+        this._stopRecording(false);
+        this.captureError.next('Nie wykryłem mowy. Spróbuj ponownie bliżej mikrofonu.');
+      }
+    }, FOLLOWUP_WAIT_MS);
 
     this.vadInterval = setInterval(() => {
       this.analyser!.getFloatTimeDomainData(dataArray);
       const rms = Math.sqrt(dataArray.reduce((s, v) => s + v * v, 0) / dataArray.length);
+      this.level = Math.min(1, rms * 10);
 
       if (rms < VAD_SILENCE_THRESHOLD) {
-        // Przy odpowiedzi na pytanie cisza liczy się dopiero, gdy użytkownik zaczął mówić
-        if (isFollowup && !heardSpeech) return;
+        // Ciszę kończącą nagranie licz dopiero po rozpoczęciu mowy.
+        if (!heardSpeech) return;
         if (silenceStart === null) silenceStart = Date.now();
-        else if (Date.now() - silenceStart >= (heardSpeech ? this.silenceMs : DEFAULT_SILENCE_MS)) {
+        else if (Date.now() - silenceStart >= this.silenceMs) {
           this._stopRecording(true);
         }
       } else {
@@ -521,6 +515,7 @@ export class VoiceService implements OnDestroy {
   }
 
   private _cleanupVad(): void {
+    this.level = 0;
     if (this.vadInterval) { clearInterval(this.vadInterval); this.vadInterval = null; }
     if (this.vadTimer) { clearTimeout(this.vadTimer); this.vadTimer = null; }
     if (this.maxTimer) { clearTimeout(this.maxTimer); this.maxTimer = null; }

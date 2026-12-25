@@ -68,6 +68,7 @@ export class WebSocketService implements OnDestroy {
 
   /** Krótkie polecenie rozpoznane już w przeglądarce – bez nagrania audio. */
   sendText(text: string, wakeWord: WakeWordType, speak: boolean): void {
+    if (this.socket?.readyState !== WebSocket.OPEN) throw new Error('Brak połączenia');
     this.send({ type: 'text', speak, split_audio: true, wake_word: wakeWord, text });
   }
 

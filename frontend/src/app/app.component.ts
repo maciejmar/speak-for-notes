@@ -65,8 +65,9 @@ import { AppStatus, WsResult } from './models/notebook.models';
         </button>
       </header>
       <app-voice-recorder #recorder [stage]="processingMsg"></app-voice-recorder>
-      <section class="processing" role="status" *ngIf="preview">
-        <p>{{ preview }}</p>
+      <section class="processing heard" role="status" *ngIf="preview || feedback">
+        <p *ngIf="preview"><b>Usłyszałem:</b> {{ preview }}</p>
+        <p *ngIf="feedback">{{ feedback }}</p>
       </section>
       <div class="workspace">
         <div class="conversation-panel">
@@ -145,6 +146,7 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild('viewPanel') viewPanel!: ElementRef<HTMLElement>;
   private scrollFrame = 0;
   @ViewChild('recorder') recorderRef!: VoiceRecorderComponent;
+  @ViewChild('recorder', { read: ElementRef }) recorderElement!: ElementRef<HTMLElement>;
   @ViewChild('notesList') notesListRef!: NotesListComponent;
   @ViewChild('calendarView') calendarRef!: CalendarViewComponent;
   @ViewChild('costView') costRef!: CostViewComponent;
@@ -152,6 +154,8 @@ export class AppComponent implements OnInit, OnDestroy {
   entries: ConversationEntry[] = [];
   connected = false;
   preview = '';
+  feedback = '';
+  private speechText = '';
   latency?: { total: string; audio: string; work: string; speech: string; rest: string };
   private started = 0;
   status: AppStatus = 'idle';
@@ -231,7 +235,10 @@ export class AppComponent implements OnInit, OnDestroy {
         this.connected = c;
         if (!c) {
           // Odpowiedź na wysłane nagranie już nie przyjdzie – nie blokuj nasłuchiwania
-          if (this.status === 'processing' || this.status === 'responding') this.finishProcessing();
+          if (this.status === 'processing') {
+            this.feedback = 'Utracono połączenie. Nie mam potwierdzenia wykonania polecenia.';
+            this.finishProcessing();
+          }
         }
       })
     );
@@ -243,26 +250,33 @@ export class AppComponent implements OnInit, OnDestroy {
 
     // Nawigacja głosowa wykonywana od razu („Notatnik, pokaż kalendarz”)
     this.subs.add(this.voice.navigate.subscribe((view) => this.openView(view)));
-    this.subs.add(this.voice.noteSearch.subscribe(query => {
-      this.notesListRef.searchAll(query);
+    this.subs.add(this.voice.isRecording.subscribe(recording => {
+      if (recording) this.showRecorder();
+    }));
+    this.subs.add(this.voice.captureError.subscribe(message => {
+      this.preview = '';
+      this.feedback = message;
     }));
 
     // Obsługuj zdarzenia głosowe
     this.subs.add(
       this.voice.voiceEvent.subscribe(async ({ wakeWord, audioBlob, text }) => {
         this.started = performance.now();
+        if (text) this.showRecorder();
+        this.preview = text || '';
+        this.feedback = this.speechText = '';
         this.setStatus('processing', text ? 'Analizuję polecenie…' : 'Wysyłam nagranie…');
         // Zabezpieczenie: backend ma limit 60 s – po 90 s bez odpowiedzi odblokuj UI
         this.clearProcessingTimeout();
         this.processingTimeout = setTimeout(() => {
-          this.snack.open('Brak odpowiedzi serwera.', 'OK', { duration: 4000 });
+          this.feedback = 'Brak odpowiedzi serwera. Nie mam potwierdzenia wykonania polecenia.';
           this.finishProcessing();
         }, 90_000);
         try {
           if (text) this.ws.sendText(text, wakeWord, this.recorderRef.speak);
           else if (audioBlob) await this.ws.sendAudio(audioBlob, wakeWord, this.recorderRef.speak);
         } catch {
-          this.snack.open('Błąd wysyłania audio.', 'OK', { duration: 3000 });
+          this.feedback = 'Nie wysłałem polecenia. Sprawdź połączenie.';
           this.finishProcessing();
         }
       })
@@ -277,19 +291,24 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     if (msg.type === 'error') {
-      this.snack.open(msg.message ?? 'Błąd serwera', 'OK', { duration: 4000 });
-      this.finishProcessing();
+      this.preview = msg.transcription || this.preview;
+      this.feedback = msg.message || 'Błąd serwera';
+      this.speechText = this.preview ? `Rozumiem: ${this.preview}. ${this.feedback}` : this.feedback;
+      this.playOrResume(msg);
       return;
     }
 
     if (msg.type === 'speech') {
-      if (this.status !== 'responding') return;
+      if (this.status !== 'responding' || !this.processingTimeout) return;
       if (this.latency) this.latency.speech = this.seconds(msg.timings?.['text_to_speech'] ?? 0) + ' s';
       this.playOrResume(msg);
       return;
     }
 
     if (msg.type === 'result') {
+      this.preview = msg.transcription || this.preview;
+      this.feedback = msg.response_text || '';
+      this.speechText = msg.speech_text || '';
       if (msg.intent === 'save_note' && msg.saved_id && !msg.error) {
         this.snack.open('Zapisano notatkę', undefined, { duration: 1800 });
       }
@@ -312,7 +331,7 @@ export class AppComponent implements OnInit, OnDestroy {
       // Agent może przełączyć zakładkę („pokaż mi kalendarz”)
       if (msg.open_view) this.openView(msg.open_view);
       if (msg.open_view === 'notes' && msg.search_query != null) {
-        this.notesListRef.searchAll(msg.search_query);
+        this.notesListRef.searchAll(msg.search_query, msg.search_results);
       }
 
       this.clearProcessingTimeout();
@@ -334,8 +353,22 @@ export class AppComponent implements OnInit, OnDestroy {
     this.setStatus('idle');
     // Nie nagrywaj lektora jako następnego polecenia.
     const next = () => msg.awaiting_reply ? this.voice.listenForReply() : this.voice.resume();
-    if (msg.audio) void this.audioPlayer.playBase64(msg.audio).then(next);
-    else next();
+    const text = this.speechText;
+    this.speechText = '';
+    if (!this.recorderRef.speak || (!msg.audio && !text)) return next();
+    this.setStatus('responding');
+    void this.audioPlayer.read(msg.audio, text).then(ok => {
+      if (!ok) this.feedback += ' Nie udało się odtworzyć głosu. Sprawdź dźwięk przeglądarki.';
+      this.setStatus('idle');
+      next();
+    });
+  }
+
+  private showRecorder(): void {
+    cancelAnimationFrame(this.scrollFrame);
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.recorderElement.nativeElement.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    });
   }
 
   private openView(view: NavView): void {
@@ -373,12 +406,12 @@ export class AppComponent implements OnInit, OnDestroy {
 
   resetConversation(): void {
     this.ws.resetConversation();
+    this.preview = this.feedback = this.speechText = '';
     this.latency = undefined;
     this.entries = [];
   }
 
   setStatus(s: AppStatus, msg = 'Przetwarzam...'): void {
-    this.preview = '';
     this.status = s;
     this.processingMsg = msg;
     this.recorderRef?.setStatus(s);

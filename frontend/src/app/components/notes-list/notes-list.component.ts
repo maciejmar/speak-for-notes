@@ -165,12 +165,20 @@ export class NotesListComponent implements OnInit, OnDestroy {
     return `${note.id}:${note.content}`;
   }
 
-  searchAll(query: string): void {
+  searchAll(query: string, results?: string): void {
     if (this.selectedCategory) {
       this.selectedCategory = '';
       this.loadNotes();
     }
     this.searchQuery = query;
+    if (results) {
+      clearTimeout(this.debounce);
+      this.request?.unsubscribe();
+      this.lastQuery = query;
+      this.searching = this.preview = false;
+      this.searchResults = results;
+      return;
+    }
     this.search();
   }
 

@@ -100,11 +100,10 @@ async def categorize_note(state: NotebookState) -> dict:
             "note_content": state.transcription,
         }
 
-    except Exception as e:
+    except Exception:
         return {
             "note_category": "general",
             "note_content": state.transcription,
-            "error": f"Błąd kategoryzacji: {e}",
         }
 
 

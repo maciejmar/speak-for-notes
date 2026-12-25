@@ -19,7 +19,7 @@ import { VoiceService } from '../../services/voice.service';
   standalone: true,
   imports: [CommonModule, MatButtonModule, MatIconModule, DotWaveDirective],
   template: `
-    <div class="recorder-wrap" [class.live]="isListening || isRecording">
+    <div class="recorder-wrap" [class.live]="isListening || isRecording" [class.recording]="isRecording">
       <canvas [dotWave]="isListening || isRecording" aria-hidden="true"></canvas>
       <div class="art" aria-hidden="true">
         <svg viewBox="0 0 420 268" fill="none">
@@ -32,7 +32,7 @@ import { VoiceService } from '../../services/voice.service';
               <stop stop-color="#303680"/><stop offset="1" stop-color="#0c0c2b"/>
             </radialGradient>
           </defs>
-          <circle cx="221" cy="134" r="122" fill="url(#halo)"/>
+          <circle cx="221" cy="134" r="122" [attr.fill]="isRecording ? '#ff304d' : 'url(#halo)'"/>
           <circle cx="221" cy="134" r="111" fill="url(#well)"/>
         </svg>
         <div class="studio" *ngIf="isListening || isRecording">
@@ -50,7 +50,14 @@ import { VoiceService } from '../../services/voice.service';
         </svg>
       </div>
       <div class="controls">
-        <h2>{{ status === 'processing' ? (stage || 'Przetwarzam…') : status === 'responding' ? 'Lektor…' : isRecording ? 'Nagrywam…' : isListening ? 'Słucham…' : 'Co zapisać?' }}</h2>
+        <h2 *ngIf="!isRecording">{{ status === 'processing' ? (stage || 'Przetwarzam…') : status === 'responding' ? 'Lektor…' : isListening ? 'Czuwam' : 'Co zapisać?' }}</h2>
+        <div *ngIf="isRecording" class="record-wave" role="status">
+          <strong>● Nagrywam</strong>
+          <svg viewBox="0 0 202 54" aria-hidden="true" stroke="currentColor" stroke-width="5" stroke-linecap="round">
+            <line *ngFor="let h of peaks; index as i" [attr.x1]="5+i*8" [attr.x2]="5+i*8"
+              [attr.y1]="25-h*voice.level" [attr.y2]="29+h*voice.level" />
+          </svg>
+        </div>
         <p *ngIf="!busy && (isListening || statusMessage !== 'Naciśnij mikrofon, aby aktywować')">{{ statusMessage }}</p>
         <div class="actions">
           <button type="button" class="mic-btn" [disabled]="busy" (click)="toggleListening()">
@@ -84,6 +91,7 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
   @Output() connected = new EventEmitter<boolean>();
 
   isListening = false;
+  readonly peaks = [2,6,9,4,10,16,8,6,13,20,11,16,22,17,9,5,11,16,8,14,9,4,8,5,2];
   isRecording = false;
   statusMessage = 'Naciśnij mikrofon, aby aktywować';
 

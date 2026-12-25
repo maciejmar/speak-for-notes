@@ -10,6 +10,17 @@
   overflow: hidden;
   color: white;
 }
+.recording {
+  box-shadow: inset 0 0 0 4px #ff304d, inset 0 0 60px #ef123744, var(--depth);
+  .mic-btn { background: #991329; color: white; mat-icon { color: white; background: none; } }
+  .actions button { padding: 12px 15px; font-size: 16px; }
+}
+.record-wave {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  strong { font-size: 24px; color: white; background: #bf0727; border-radius: 12px; padding: 6px 12px; }
+  svg { color: #ff5269; width: min(100%, 202px); }
+  @media (max-width: 680px) { justify-content: center; svg { width: 108px; } }
+}
 .art {
   grid-area: 1/2;
   position: relative;

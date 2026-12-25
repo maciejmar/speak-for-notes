@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend import accounts, tenant
 from backend.agents.ollama_utils import get_cost_summary
-from backend.agents.response import text_to_speech
+from backend.agents.response import spoken_reply, text_to_speech
 from backend.agents.transcription import close_transcriber
 from backend.graph.notebook_graph import notebook_graph
 from backend.graph.state import NotebookState
@@ -223,7 +223,10 @@ async def _conversation(websocket: WebSocket):
 
                 # Odpowiedź
                 if fs.get('error'):
-                    await websocket.send_json({'type': 'error', 'message': 'Nie udało się dokończyć polecenia.'})
+                    message = 'Nie rozpoznałem nagrania. Powtórz po pojawieniu się czerwonej fali.'
+                    if fs.get('transcription'):
+                        message = 'Nie udało się zapisać notatki.' if fs.get('intent') == 'save_note' else 'Nie udało się dokończyć polecenia.'
+                    await websocket.send_json({'type': 'error', 'message': message, 'transcription': fs.get('transcription')})
                     continue
                 result = {
                     "type": "result",
@@ -237,18 +240,21 @@ async def _conversation(websocket: WebSocket):
                     "awaiting_reply": bool(fs.get("awaiting_reply")),
                     "open_view": fs.get("open_view"),
                     "search_query": fs.get("search_query"),
+                    "search_results": fs.get("search_results"),
                     "changed": _changed_views(fs),
                     "audio": None,
                     "error": fs.get("error"),
                 }
                 if initial_state.speak and result['response_text']:
+                    speech_state = NotebookState.model_validate(fs)
+                    result['speech_text'] = spoken_reply(speech_state)
                     if payload.get('split_audio') is True:
                         await websocket.send_json({**result, 'audio_pending': True})
                         result = {'type': 'speech', 'timings': timings, 'awaiting_reply': result['awaiting_reply']}
                     started = perf_counter()
                     try:
                         async with asyncio.timeout(15):
-                            audio = (await text_to_speech(NotebookState.model_validate(fs))).get('tts_audio')
+                            audio = (await text_to_speech(speech_state)).get('tts_audio')
                     except (TimeoutError, ValueError):
                         audio = None
                     timings['text_to_speech'] = round((perf_counter() - started) * 1000)
