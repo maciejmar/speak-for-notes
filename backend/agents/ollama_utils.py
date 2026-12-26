@@ -104,7 +104,8 @@ async def _invoke_ollama(
 async def _invoke_cloud(
     messages: list[BaseMessage], schema: type[T] | None, temperature: float, agent_name: str
 ) -> Any:
-    role = "analysis" if agent_name in {"analysis", "research", "response", "overview", "topic_overview"} else "simple"
+    reason = agent_name in {"response", "intent_complex"}
+    role = "analysis" if reason or agent_name in {"analysis", "research", "overview", "topic_overview"} else "simple"
     model = settings_for_voice()[role]
     provider = LLM[model].provider
     key = api_key(provider)
@@ -117,7 +118,7 @@ async def _invoke_cloud(
     if model == "gpt-4o-mini":
         payload["temperature"] = temperature
     else:
-        payload["reasoning_effort"] = "low" if provider == "groq" else "none"
+        payload["reasoning_effort"] = "low" if provider == "groq" or (reason and model == 'gpt-5.4-mini') else "none"
     if schema:
         payload["response_format"] = {"type": "json_schema", "json_schema": {
             "name": schema.__name__, "schema": schema.model_json_schema(), "strict": False}}

@@ -57,6 +57,7 @@ async def add_to_calendar(state: NotebookState) -> dict:
                 "description": state.calendar_description or state.transcription or "",
                 "location": state.calendar_location or "",
                 "daily_count": repetitions,
+                "is_task": state.is_task or bool(re.match(r'^(?:zapisz |dodaj )?(?:jako )?zadanie\b', text)),
             }
         )
 

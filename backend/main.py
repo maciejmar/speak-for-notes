@@ -336,6 +336,7 @@ async def _conversation(websocket: WebSocket | HttpReply, single: dict | None = 
                     "awaiting_reply": bool(fs.get("awaiting_reply")),
                     "open_view": fs.get("open_view"),
                     "view_filter": fs.get('view_filter'),
+                    "view_date": fs.get('view_date'),
                     "ui_action": fs.get('ui_action'),
                     "search_query": fs.get("search_query"),
                     "search_results": fs.get("search_results"),
@@ -425,8 +426,13 @@ async def _send_status(websocket: WebSocket | HttpReply, message: str, transcrip
 async def api_get_notes(
     category: str = Query("", description="Filtruj według kategorii"),
     limit: int = Query(20, ge=1, le=100),
+    day: str = Query('', pattern=r'^($|\d{4}-\d{2}-\d{2})$'),
 ):
     """Pobierz notatki z JSON (paginacja, filtrowanie)."""
+    if day:
+        from backend.mcp.tools.notes_tool import _load_notes
+        return {key: [n for n in rows if n.get('created_at', '')[:10] == day]
+                for key, rows in _load_notes().items() if not category or key == category}
     raw = get_notes(category=category, limit=limit)
     return json.loads(raw)
 

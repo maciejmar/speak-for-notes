@@ -36,6 +36,7 @@ export interface WsResult {
   awaiting_reply?: boolean; // agent zadał pytanie – nasłuchuj odpowiedzi bez hasła
   open_view?: 'calendar' | 'notes' | 'costs' | 'admin' | null;
   view_filter?: 'all' | 'note' | NoteCategory | null;
+  view_date?: string;
   ui_action?: string | null;
   search_query?: string | null;
   changed?: Array<'notes' | 'calendar' | 'costs'>; // widoki do odświeżenia
@@ -63,6 +64,7 @@ export interface NotesResponse {
 }
 
 export interface CalendarEvent {
+  is_task?: boolean;
   id: string;
   created_at: string;
   title: string;

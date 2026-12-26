@@ -121,7 +121,7 @@ async def execute(actions: list[NoteAction]) -> tuple[str, bool]:
                 r = await _call(
                     "add_calendar_event", calendar_tool.add_calendar_event,
                     {"title": note.get("content", ""), "date": a.date, "time": a.time,
-                     "description": "", "location": ""},
+                     "description": "", "location": "", "is_task": note.get('category') == 'task'},
                 )
                 if r.startswith("✅"):
                     await _call("delete_note", notes_tool.delete_note, {"note_id": a.note_id})

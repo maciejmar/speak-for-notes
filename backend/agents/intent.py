@@ -43,6 +43,10 @@ Zasady:
   i weź pod uwagę obie części
 
 Dla "add_calendar" wyekstrahuj dostępne pola kalendarza.
+Zadanie z terminem wykonania (np. „jutro o 9:15 zadzwoń do banku”) to add_calendar,
+is_task=true. Spotkanie lub wizyta to add_calendar, is_task=false. Czas zapisuj
+jako HH:MM; bez godziny zostaw pusty. Zadanie bez terminu to save_note, task.
+Pytanie o plan nie jest zapisem. Nie traktuj daty wspomnianej w opowieści jako terminu.
 Przy codziennych zajęciach podaj datę PIERWSZEGO wystąpienia. Datę „od jutra”
 licz od dzisiaj. Nie wymyślaj dodatkowych terminów ani nie zmieniaj godziny.
 Data powinna być w formacie YYYY-MM-DD jeśli możliwa, inaczej jako opis słowny.
@@ -124,7 +128,9 @@ async def classify_intent(state: NotebookState) -> dict:
         ]
 
         try:
-            result = await invoke_llm(messages, schema=CombinedIntentResult, agent_name="intent")
+            complex_request = re.search(r'\b(?:jutro|pojutrze|dzisiaj|dziś|codziennie|oprócz|zamiast|doprecyzowanie|przenieś|kolejne|za tydzień|o \d{1,2})\b', state.transcription, re.I)
+            agent = 'intent_complex' if complex_request or len(state.transcription.split()) > 18 else 'intent'
+            result = await invoke_llm(messages, schema=CombinedIntentResult, agent_name=agent)
         except ValueError:
             # Zachowaj starszą ścieżkę, gdy model nie zwróci pełnego JSON.
             intent_prompt = SystemMessage(content=f"{_SYSTEM_PROMPT}\n\n{_today_context()}\nZwróć TYLKO JSON.")
@@ -132,6 +138,7 @@ async def classify_intent(state: NotebookState) -> dict:
 
         update = {
             "intent": result.intent,
+            "is_task": result.is_task,
             "calendar_title": result.calendar_title,
             "calendar_date": _fix_weekday_date(state.transcription, result.calendar_date),
             "calendar_time": result.calendar_time,

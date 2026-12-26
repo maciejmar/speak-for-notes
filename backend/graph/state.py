@@ -29,6 +29,8 @@ class NotebookState(BaseModel):
     awaiting_reply: bool = False
     # Zakładka, którą frontend ma otworzyć („pokaż mi kalendarz”)
     open_view: Optional[Literal["calendar", "notes", "costs", "admin"]] = None
+    view_date: str = ""
+    is_task: bool = False
     view_filter: Optional[Literal['all', 'event', 'note', 'task', 'address', 'thought', 'general']] = None
     ui_action: Optional[str] = None
     search_query: Optional[str] = None
@@ -73,6 +75,8 @@ class NotebookState(BaseModel):
 class IntentResult(BaseModel):
     """Wynik klasyfikacji intencji przez LLM."""
 
+    is_task: bool = False
+
     intent: Literal["save_note", "add_calendar", "respond", "unknown"]
     calendar_title: str = ""
     calendar_date: str = ""
@@ -114,6 +118,9 @@ class NoteAction(BaseModel):
 
 class ReplyResult(BaseModel):
     """Odpowiedź agenta rozmowy."""
+
+    view_date: str = ""
+    view_filter: Literal['', 'all', 'task', 'event', 'note'] = ''
 
     answer: str
     expects_reply: bool = False  # odpowiedź kończy się pytaniem do użytkownika

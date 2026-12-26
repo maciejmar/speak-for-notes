@@ -19,7 +19,8 @@ async function check(browser) {
     if (pathname === '/api/auth/me') return route.fulfill({ json: { id: 1, email: 'test@example.org', is_admin: false } });
     if (pathname === '/api/vocabulary') return route.fulfill({json:{terms:['Planimetria']}});
     if (pathname === '/api/voice-settings') return route.fulfill({json:{server_audio:true}});
-    if (pathname === '/api/calendar') return route.fulfill({json:[{id:'e', date:'2026-03-10', title:'Wizyta testowa'}]});
+    if (pathname === '/api/calendar') return route.fulfill({json:[{id:'e', date:'2026-03-10', title:'Wizyta testowa'},
+      {id:'t', date:'2026-03-10', title:'Telefon', time:'09:15', is_task:true}]});
     if (pathname === '/api/notes') return route.fulfill({json:{
       task:[{id:'n', created_at:'2026-03-10T12:00', content:'Zadanie testowe'}],
       thought:[{id:'m', created_at:'2026-03-10T12:10', content:'Myśl testowa'}],
@@ -187,6 +188,16 @@ async function check(browser) {
   await cal.getByText('Zadania', {exact:true}).first().click();
   await cal.getByText('Myśl testowa').waitFor({state:'hidden'});
   assert.equal(await cal.getByText('Zadanie testowe').count(), 1);
+  await cal.locator('.day-header').first().click();
+  await cal.locator('.hour-row').first().waitFor({timeout:3000});
+  assert.equal(await cal.locator('.hour-row').count(),24);
+  await cal.locator('.hour-row').nth(9).getByText('Telefon').waitFor();
+  await cal.locator('.untimed').getByText('Zadanie testowe').waitFor();
+  await cal.getByLabel('Następny dzień').click();
+  await cal.getByText('Telefon').waitFor({state:'hidden'});
+  socket.send(JSON.stringify({type:'result',open_view:'calendar',view_date:'2026-03-10',view_filter:'all'}));
+  await cal.locator('.untimed').getByText('Wizyta testowa').waitFor();
+  await cal.locator('.hour-row').nth(12).getByText('Myśl testowa').waitFor();
   assert(await page.evaluate(() => [document.documentElement, document.querySelector('.mat-mdc-tab-body-active .mat-mdc-tab-body-content'),document.querySelector('.cal-filter')].every(e=>e.scrollWidth<=e.clientWidth)));
   socket.send(JSON.stringify({type:'result',open_view:'notes',view_filter:'task'}));
   await page.locator('.active-chip').filter({hasText:'Zadania'}).waitFor();

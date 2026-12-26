@@ -85,13 +85,15 @@ class ProviderTests(TestCase):
         prefs['simple'] = 'openai/gpt-oss-20b'
         self.client.put('/api/admin/models', json=prefs).raise_for_status()
         with turn() as usage, patch('backend.agents.ollama_utils._invoke_ollama', side_effect=AssertionError):
-            for name in ['intent', 'research']:
+            for name in ['intent', 'research', 'intent_complex', 'response']:
                 self.assertEqual(asyncio.run(invoke_llm([HumanMessage(content='test')], schema=Answer,
                                                         agent_name=name)).value, 'ok')
         self.assertEqual(seen, [('api.groq.com', 'openai/gpt-oss-20b', 'low'),
-                                ('api.openai.com', 'gpt-5.4-mini', 'none')])
-        self.assertAlmostEqual(usage.usd, (50*(.17+.09+.75+.075)+20*(.36+4.5))/1e6, places=10)
-        self.assertEqual(get_cost_summary()['total_calls'], 2)
+                                ('api.openai.com', 'gpt-5.4-mini', 'none'),
+                                ('api.openai.com', 'gpt-5.4-mini', 'low'),
+                                ('api.openai.com', 'gpt-5.4-mini', 'low')])
+        self.assertAlmostEqual(usage.usd, (50*(.17+.09+3*(.75+.075))+20*(.36+3*4.5))/1e6, places=10)
+        self.assertEqual(get_cost_summary()['total_calls'], 4)
         with tenant.scope('b'*32):
             self.assertEqual(get_cost_summary()['total_calls'], 0)
 

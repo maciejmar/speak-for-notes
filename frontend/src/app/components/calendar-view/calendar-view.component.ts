@@ -4,7 +4,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
 import {
   CATEGORY_CONFIG,
   CalendarEvent,
@@ -47,9 +47,19 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
   ],
   template: `
     <div class="calendar-wrap">
-      <div class="cal-header">
+      <div class="cal-header" #header>
         <mat-icon>calendar_month</mat-icon>
         <span>Kalendarz</span>
+      </div>
+      <div class="day-controls">
+        <button [attr.aria-pressed]="!selected" (click)="selectDay('')">Lista dni</button>
+        <button [attr.aria-pressed]="!!selected" (click)="selectDay(selected || today)">Dzień</button>
+        <button (click)="selectDay(today)">Dziś</button>
+      </div>
+      <div class="day-controls" *ngIf="selected">
+        <button aria-label="Poprzedni dzień" (click)="step(-1)">‹</button>
+        <input aria-label="Wybierz dzień" type="date" [value]="selected" #picker (change)="selectDay(picker.value || today)">
+        <button aria-label="Następny dzień" (click)="step(1)">›</button>
       </div>
 
       <mat-button-toggle-group
@@ -68,22 +78,44 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
         <mat-spinner diameter="36"></mat-spinner>
       </div>
 
-      <div *ngIf="!loading && groups.length === 0" class="empty-state">
+      <p *ngIf="failed" role="alert">Nie udało się wczytać kalendarza. <button (click)="load()">Ponów</button></p>
+      <div *ngIf="!selected && !failed && !loading && groups.length === 0" class="empty-state">
         <mat-icon>event_available</mat-icon>
         <p>Brak wpisów.<br>Powiedz „Notatnik, zapisz spotkanie w środę o 14:00"</p>
       </div>
 
+      @if (selected && !loading && !failed) {
+        <strong aria-live="polite">{{ dayLabel(selected) }} · Wpisy: {{ count }}</strong>
+        @if (untimed.length) {
+          <section class="untimed"><strong>Bez godziny</strong>
+            <ng-container *ngTemplateOutlet="cards; context: {$implicit: untimed}"></ng-container>
+          </section>
+        }
+        <div class="timeline">
+          @for (hour of hours; track hour.key) {
+            <div class="hour-row" [class.busy]="hour.items.length">
+              <time>{{ hour.key }}:00</time>
+              <div><ng-container *ngTemplateOutlet="cards; context: {$implicit: hour.items}"></ng-container></div>
+            </div>
+          }
+        </div>
+      }
       <section *ngFor="let g of groups; trackBy: trackGroup" class="day-group fade-in-up">
-        <div class="day-header" [class.today]="g.key === today">
+        <button class="day-header" [disabled]="!g.key" [class.today]="g.key === today"
+                (click)="selectDay(g.key); header.scrollIntoView({block:'start'})">
           <div class="event-date-block">
             <span class="event-day">{{ getDay(g.key) }}</span>
             <span class="event-month">{{ getMonth(g.key) }}</span>
           </div>
           <span class="day-label">{{ dayLabel(g.key) }}</span>
-        </div>
+          <span *ngIf="g.key" class="open-day">Godziny ›</span>
+        </button>
+        <ng-container *ngTemplateOutlet="cards; context: {$implicit: g.items}"></ng-container>
+      </section>
 
+      <ng-template #cards let-items>
         <mat-card
-          *ngFor="let item of g.items; trackBy: trackItem"
+          *ngFor="let item of items; trackBy: trackItem"
           class="event-card fade-in-up"
           [style.border-left-color]="item.color"
         >
@@ -102,7 +134,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
             </div>
           </mat-card-content>
         </mat-card>
-      </section>
+      </ng-template>
     </div>
   `,
   styleUrls: ['./calendar-view.component.scss'],
@@ -111,7 +143,29 @@ export class CalendarViewComponent implements OnInit {
   groups: DayGroup[] = [];
   loading = false;
   filter: Filter = 'all';
-  readonly today = this.toKey(new Date());
+  get today(): string { return this.toKey(new Date()); }
+  selected = '';
+  failed = false;
+  hours: DayGroup[] = [];
+  untimed: CalendarItem[] = [];
+  count = 0;
+  private request?: Subscription;
+
+  selectDay(key: string): void {
+    if (key === this.selected || (key && !ISO_DATE.test(key))) return;
+    this.selected = key;
+    this.events = [];
+    this.notes = [];
+    this.groups = [];
+    this.loaded = false;
+    this.load();
+  }
+
+  step(delta: number): void {
+    const date = this.parseKey(this.selected)!;
+    date.setDate(date.getDate() + delta);
+    this.selectDay(this.toKey(date));
+  }
 
   private events: CalendarEvent[] = [];
   private notes: Note[] = [];
@@ -127,9 +181,11 @@ export class CalendarViewComponent implements OnInit {
   /** Wywoływane też z AppComponent po zmianie danych – kolejne ładowania bez spinnera. */
   load(): void {
     this.loading = !this.loaded;
-    forkJoin({
-      events: this.api.getCalendar(),
-      notes: this.api.getNotes('', 100),
+    this.request?.unsubscribe();
+    this.failed = false;
+    this.request = forkJoin({
+      events: this.api.getCalendar(this.selected, this.selected),
+      notes: this.api.getNotes('', 100, this.selected),
     }).subscribe({
       next: ({ events, notes }) => {
         this.events = events;
@@ -138,7 +194,7 @@ export class CalendarViewComponent implements OnInit {
         this.loaded = true;
         this.loading = false;
       },
-      error: () => (this.loading = false),
+      error: () => { this.failed = true; this.loading = false; },
     });
   }
 
@@ -169,23 +225,25 @@ export class CalendarViewComponent implements OnInit {
       byDay.get(key)!.push(item);
     };
 
-    if (this.filter === 'all' || this.filter === 'event') {
-      const cfg = CATEGORY_CONFIG.event;
+    if (this.filter !== 'note') {
       for (const e of this.events) {
+        const category = e.is_task ? 'task' : 'event';
+        if (this.filter !== 'all' && this.filter !== category) continue;
+        const cfg = CATEGORY_CONFIG[category];
         const key = ISO_DATE.test(e.date) ? e.date : '';
         add(key, {
           kind: 'event',
           id: e.id,
-          time: e.time ?? '',
+          time: (e.time ?? '').replace(/^(\d)[:.]/, '0$1:').replace('.', ':'),
           title: e.title,
           details: [
             e.location ? `📍 ${e.location}` : '',
             e.description ?? '',
             key ? '' : `Termin: ${e.date}`,
           ].filter(Boolean),
-          icon: 'event',
+          icon: cfg.icon,
           color: cfg.color,
-          label: 'Wydarzenie',
+          label: e.is_task ? 'Zadanie' : 'Wydarzenie',
         });
       }
     }
@@ -200,9 +258,9 @@ export class CalendarViewComponent implements OnInit {
         add(ISO_DATE.test(key) ? key : '', {
           kind: 'note',
           id: n.id,
-          time: n.created_at.slice(11, 16),
+          time: n.category === 'task' ? '' : n.created_at.slice(11, 16),
           title: n.content,
-          details: n.enrichment ? [n.enrichment] : [],
+          details: [n.category === 'task' ? 'Bez terminu · dzień zapisu' : '', n.enrichment || ''].filter(Boolean),
           icon: cfg.icon,
           color: cfg.color,
           label: cfg.label,
@@ -210,6 +268,17 @@ export class CalendarViewComponent implements OnInit {
       }
     }
 
+    if (this.selected) {
+      const entries = byDay.get(this.selected) ?? [];
+      this.count = entries.length;
+      this.untimed = [];
+      this.hours = Array.from({length: 24}, (_, h) => ({key: String(h).padStart(2, '0'), items: []}));
+      for (const item of entries.sort((a,b) => a.time.localeCompare(b.time))) {
+        if (/^([01]\d|2[0-3]):[0-5]\d/.test(item.time)) this.hours[Number(item.time.slice(0, 2))].items.push(item);
+        else this.untimed.push(item);
+      }
+      return;
+    }
     // Najnowsze dni na górze; „bez daty" na końcu. W obrębie dnia – wg godziny.
     this.groups = [...byDay.entries()]
       .map(([key, items]) => ({

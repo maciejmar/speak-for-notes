@@ -29,6 +29,7 @@ def add_calendar_event(
     description: str = "",
     location: str = "",
     daily_count: int = 1,
+    is_task: bool = False,
 ) -> str:
     """
     Dodaj wydarzenie do kalendarza.
@@ -46,7 +47,10 @@ def add_calendar_event(
     """
     events = _load_events()
 
+    if time:
+        time = datetime.strptime(time.replace('.', ':'), '%H:%M').strftime('%H:%M')
     event = {
+        "is_task": is_task,
         "id": str(uuid.uuid4())[:8],
         "created_at": datetime.now().isoformat(),
         "title": title,
@@ -70,7 +74,8 @@ def add_calendar_event(
         return f'Zapisano „{title}” codziennie od {date} do {dates[-1]}{time_str}{loc_str}. Liczba terminów: {daily_count}.'
     events.append(event)
     _persist_events(events)
-    return f"✅ Wydarzenie '{title}' dodane na {date}{time_str}{loc_str} (ID: {event['id']})"
+    kind = 'Zadanie' if is_task else 'Wydarzenie'
+    return f"✅ {kind} '{title}' dodane na {date}{time_str}{loc_str} (ID: {event['id']})"
 
 
 def get_calendar_events(date_from: str = "", date_to: str = "") -> str:

@@ -337,7 +337,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.refreshViews(msg.changed ?? []);
 
       // Agent może przełączyć zakładkę („pokaż mi kalendarz”)
-      if (msg.open_view) this.openView(msg.open_view, msg.view_filter);
+      if (msg.open_view) this.openView(msg.open_view, msg.view_filter, msg.view_date);
       if (msg.ui_action) this.applyVoiceAction(msg.ui_action);
       if (msg.open_view === 'notes' && msg.search_query != null) {
         this.notesListRef.searchAll(msg.search_query, msg.search_results);
@@ -413,13 +413,14 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  private openView(view: NonNullable<WsResult['open_view']>, filter?: WsResult['view_filter']): void {
+  private openView(view: NonNullable<WsResult['open_view']>, filter?: WsResult['view_filter'], day?: string): void {
     const tabs = { notes: 0, calendar: 1, costs: 2, admin: 3 };
     if (view === 'admin' && !this.isAdmin()) {
       this.feedback = 'Panel jest dostępny tylko dla administratora.';
       return;
     }
     if (!(view in tabs)) return;
+    if (view === 'calendar' && day !== undefined) this.calendarRef.selectDay(day);
     if (view === 'calendar' && (filter === 'event' || filter === 'note' || filter === 'task' || filter === 'all')) {
       this.calendarRef.setFilter(filter);
     } else if (view === 'notes' && filter && filter !== 'note') {

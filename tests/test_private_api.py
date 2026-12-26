@@ -118,7 +118,7 @@ class PrivateApiTest(unittest.TestCase):
 
         async def classify(messages, schema, agent_name):
             _record_cost(agent_name, {'input_tokens': 100, 'output_tokens': 10})
-            return SimpleNamespace(intent='save_note', calendar_title='', calendar_date='',
+            return SimpleNamespace(intent='save_note', is_task=False, calendar_title='', calendar_date='',
                                    calendar_time='', calendar_location='', calendar_description='')
 
         self.register('voice@example.org')
@@ -149,6 +149,36 @@ class PrivateApiTest(unittest.TestCase):
         self.register('new@example.org')
         self.assertNotIn('paczki', self.client.get('/api/notes/search?q=paczki&semantic=false').json()['results'])
         self.assertEqual(self.client.get('/api/costs').json()['total_input_tokens'], 0)
+
+    def test_day_transport(self):
+        from datetime import date, timedelta
+        from backend.mcp.tools.notes_tool import _persist_notes
+        owner = self.register('plan@example.org')
+        day = (date.today() + timedelta(days=1)).isoformat()
+        with scope(owner):
+            _persist_notes({'general': [{'id': 'early', 'created_at': day, 'content': 'Na jutro'}] + [
+                {'id': str(i), 'created_at': '2020-03-01', 'content': 'Inny dzień'} for i in range(101)]})
+        self.assertEqual(len(self.client.get('/api/notes?day=' + day).json()['general']), 1)
+        def predict(messages, schema, agent_name):
+            return schema(intent='add_calendar', is_task=True, calendar_title='Telefon',
+                          calendar_date=day, calendar_time='09:15')
+        with self.client.websocket_connect('wss://testserver/ws') as ws, \
+             patch('backend.agents.intent.invoke_llm', side_effect=predict) as llm:
+            for wake, command in [('save', 'Jutro o 09:15 zadzwoń'), ('respond', 'Co mam jutro do zrobienia?'),
+                                  ('respond', 'A pojutrze?')]:
+                ws.send_json(dict(type='text', text=command, wake_word=wake, speak=False))
+                result = ws.receive_json()
+                while result['type'] == 'status':
+                    result = ws.receive_json()
+                if wake == 'respond':
+                    self.assertEqual(result['view_filter'], 'task')
+                    self.assertEqual('Telefon' in result['response_text'], result['view_date'] == day)
+            llm.assert_awaited_once()
+            self.assertEqual(llm.await_args_list[0].kwargs['agent_name'], 'intent_complex')
+        self.assertTrue(self.client.get('/api/calendar?date_from=' + day + '&date_to=' + day).json()[0]['is_task'])
+        self.client.post('/api/auth/logout')
+        self.register('second@example.org')
+        self.assertFalse(any(self.client.get('/api/notes?day=' + day).json().values()))
 
     def test_voice_views_and_filters(self):
         self.register('views@example.org')

@@ -10,8 +10,9 @@ export class NotesApiService {
 
   constructor(private http: HttpClient) {}
 
-  getNotes(category = '', limit = 50): Observable<NotesResponse> {
+  getNotes(category = '', limit = 50, day = ''): Observable<NotesResponse> {
     let params = new HttpParams().set('limit', limit);
+    if (day) params = params.set('day', day);
     if (category) params = params.set('category', category);
     return this.http.get<NotesResponse>(`${this.base}/api/notes`, { params });
   }

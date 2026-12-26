@@ -17,7 +17,8 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from backend.agents import note_actions
 from backend.agents.navigation import navigation
 from backend.agents.overview import topic_overview
-from backend.agents.intent import _WEEKDAYS_PL
+from backend.agents.intent import _WEEKDAYS_PL, _today_context
+from backend.agents.day_plan import day_plan
 from backend.agents.ollama_utils import invoke_llm
 from backend.graph.state import NotebookState, ReplyResult
 from backend.mcp.tools.calendar_tool import get_calendar_events
@@ -99,7 +100,8 @@ def _calendar_overview(days_back: int = 7, max_upcoming: int = 15) -> str:
                 continue
         time = f"{e['time']} " if e.get("time") else ""
         where = f" ({e['location']})" if e.get("location") else ""
-        by_day.setdefault(day, []).append(f"{time}[wydarzenie] {e.get('title', '')}{where}")
+        kind = 'zadanie' if e.get('is_task') else 'wydarzenie'
+        by_day.setdefault(day, []).append(f"{time}[{kind}] {e.get('title', '')}{where}")
 
     try:
         notes = _load_notes()
@@ -113,7 +115,7 @@ def _calendar_overview(days_back: int = 7, max_upcoming: int = 15) -> str:
             if day < first_day:
                 continue
             by_day.setdefault(day, []).append(
-                f"{created[11:16]} [notatka – {label}] {n.get('content', '')}"
+                f"[zapisano {created[11:16]}, nie termin – {label}] {n.get('content', '')}"
             )
 
     if not by_day:
@@ -144,7 +146,10 @@ def _turn(state: NotebookState, answer: str, **extra) -> dict:
     """Wynik tury + dopisanie wypowiedzi do historii rozmowy."""
     said = state.utterance or state.transcription or ""
     history = [HumanMessage(content=said)] if said else []
-    history.append(AIMessage(content=answer))
+    metadata = {}
+    if extra.get('open_view') == 'calendar' and extra.get('view_date'):
+        metadata['day_filter'] = extra.get('view_filter', 'all')
+    history.append(AIMessage(content=answer, response_metadata=metadata))
     return {"response_text": answer, "messages": history, **extra}
 
 
@@ -166,6 +171,10 @@ async def generate_response(state: NotebookState) -> dict:
         return _turn(state, "Nie usłyszałem, powtórz proszę.")
 
     if state.wake_word_type == 'respond':
+        previous = state.messages[-1].response_metadata if state.messages else {}
+        plan = day_plan(state.transcription, previous.get('day_filter', ''))
+        if plan:
+            return _turn(state, **plan)
         overview = topic_overview(state.transcription)
         if overview:
             return _turn(state, **overview)
@@ -200,7 +209,12 @@ async def generate_response(state: NotebookState) -> dict:
         hint = _UNCLEAR_SAVE_HINT if unclear_save else ""
         system_msg = SystemMessage(
             content=f"{_RESPOND_SYSTEM}{hint}\n\n"
-            f"Dzisiaj jest {date.today().isoformat()}.\n\n"
+            f"{_today_context()}\n"
+            "Rozróżnij pytanie, zmianę danych i nawigację. Uwzględnij negacje i poprawki. "
+            "Przy kilku możliwych celach zmiany dopytaj bez wykonywania akcji. "
+            "Dla pytań o jeden dzień ustaw open_view=calendar, view_date=YYYY-MM-DD, "
+            "view_filter=all, task, event lub note. Dla przedziału zostaw view_date puste. "
+            "Nie uznawaj braku wpisu w skrócie za dowód wolnego terminu.\n\n"
             f"Spis notatek użytkownika wg kategorii:\n{notes_overview(max_per_category=30)}\n\n"
             f"Kalendarz (ostatni tydzień i nadchodzące wpisy, wg dni):\n{_calendar_overview()}\n\n"
             f"Notatki najbardziej związane z pytaniem (wyszukiwanie tekstowe i semantyczne):\n{rag_context}"
@@ -217,6 +231,13 @@ async def generate_response(state: NotebookState) -> dict:
         extra: dict = {"awaiting_reply": reply.expects_reply or bool(proposed)}
         if reply.open_view:
             extra["open_view"] = reply.open_view
+        if reply.open_view == 'calendar':
+            extra['view_filter'] = reply.view_filter or 'all'
+            if reply.view_date:
+                try:
+                    extra['view_date'] = date.fromisoformat(reply.view_date).isoformat()
+                except ValueError:
+                    return _turn(state, 'Który dzień mam otworzyć?', awaiting_reply=True)
         if proposed or (unclear_save and reply.expects_reply):
             # Przy niejasnym „zapisz” odpowiedź użytkownika uzupełni pierwotne polecenie
             extra["awaiting_reply"] = True
