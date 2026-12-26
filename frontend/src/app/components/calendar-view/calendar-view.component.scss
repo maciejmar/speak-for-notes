@@ -109,6 +109,8 @@
 }
 
 .event-footer {
+  align-items: center;
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   font-size: 0.7rem;
@@ -216,3 +218,27 @@
   &.busy time { color: var(--blue); font-weight: bold; opacity: 1; }
 }
 .hour-row > div, .untimed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.slot {
+  align-self: start; border: 0; border-radius: 8px; padding: 0; color: var(--ink);
+  min-height: 44px; cursor: pointer; background: #9282bb14;
+  time { display: block; }
+  &:hover { background: #9282bb33; }
+}
+dialog {
+  width: min(390px, 94vw); max-width: 94vw; max-height: 90dvh; box-sizing: border-box;
+  background: var(--paper); color: var(--ink); border: none; padding: 18px; border-radius: 18px;
+  &::backdrop { background: #11133e88; }
+  h2 { font-size: 20px; margin: 0 0 15px; }
+  fieldset, label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+  fieldset { border: 0; padding: 0; margin: 0; gap: 12px; }
+  label { font-size: 14px; }
+  input, textarea {
+    min-width: 0; width: 100%; box-sizing: border-box; padding: 9px; font-size: 16px;
+    min-height: 44px; border-radius: 9px; background: #9282bb0d; color: inherit; border: 1px solid #9282bba0;
+  }
+  .actions { display: flex; gap: 8px; }
+  button { flex: 1; background: #9282bb24; color: inherit; }
+}
+dialog button, .primary { cursor: pointer; min-height: 44px; border-radius: 11px; border: none; font: inherit; }
+button.primary { color: white; background: #51409d; font-weight: 600; }
+button:disabled { opacity: .55; cursor: default; }

@@ -110,7 +110,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
               <mat-icon>notes</mat-icon>
               <span class="tab-label">Notatki</span>
             </ng-template>
-            <app-notes-list #notesList></app-notes-list>
+            <app-notes-list #notesList (deleted)="noteDeleted()"></app-notes-list>
           </mat-tab>
 
           <mat-tab>
@@ -118,7 +118,7 @@ import { AppStatus, WsResult } from './models/notebook.models';
               <mat-icon>calendar_month</mat-icon>
               <span class="tab-label">Kalendarz</span>
             </ng-template>
-            <app-calendar-view #calendarView></app-calendar-view>
+            <app-calendar-view #calendarView (deleted)="noteDeleted()"></app-calendar-view>
           </mat-tab>
 
           <mat-tab>
@@ -435,6 +435,11 @@ export class AppComponent implements OnInit, OnDestroy {
       panel.classList.add('voice-target');
       panel.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
+  }
+
+  noteDeleted(): void {
+    this.notesListRef.clearSearch();
+    this.refreshViews(['notes', 'calendar']);
   }
 
   private refreshViews(changed: string[]): void {

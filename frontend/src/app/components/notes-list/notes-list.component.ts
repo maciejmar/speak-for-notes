@@ -1,5 +1,7 @@
 import {
   Component,
+  EventEmitter,
+  Output,
   OnInit,
   OnDestroy,
 } from '@angular/core';
@@ -20,12 +22,14 @@ import {
   NotesResponse,
 } from '../../models/notebook.models';
 import { NotesApiService } from '../../services/notes-api.service';
+import { DeleteNoteComponent } from '../delete-note.component';
 
 @Component({
   selector: 'app-notes-list',
   standalone: true,
   imports: [
     CommonModule,
+    DeleteNoteComponent,
     FormsModule,
     MatCardModule,
     MatIconModule,
@@ -115,6 +119,7 @@ import { NotesApiService } from '../../services/notes-api.service';
               <div class="note-footer">
                 <span class="note-date">{{ note.created_at | date:'d MMM, HH:mm' }}</span>
                 <span class="note-id">#{{ note.id }}</span>
+                <app-delete-note [idToDelete]="note.id" [text]="note.content" (removed)="deleted.emit()" />
               </div>
             </mat-card-content>
           </mat-card>
@@ -131,6 +136,7 @@ export class NotesListComponent implements OnInit, OnDestroy {
   preview = false;
   notes: NotesResponse | null = null;
   selectedCategory = '';
+  @Output() deleted = new EventEmitter<void>();
   searchQuery = '';
   searchResults: string | null = null;
   lastQuery = '';

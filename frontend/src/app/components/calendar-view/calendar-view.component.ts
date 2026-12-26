@@ -1,4 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, EventEmitter, OnInit, Output, ViewChild } from '@angular/core';
+import { FormsModule, NgForm } from '@angular/forms';
+import { DeleteNoteComponent } from '../delete-note.component';
 import { CommonModule } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
@@ -40,6 +42,8 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
+    DeleteNoteComponent,
     MatCardModule,
     MatIconModule,
     MatButtonToggleModule,
@@ -62,6 +66,25 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
         <button aria-label="Następny dzień" (click)="step(1)">›</button>
       </div>
 
+      <button class="primary" (click)="openForm(editor)">＋ Dodaj wydarzenie</button>
+      <dialog #editor aria-labelledby="event-heading" (cancel)="saving && $event.preventDefault()">
+        <form (ngSubmit)="saveEvent(editor)">
+          <h2 id="event-heading">Nowe wydarzenie</h2>
+          <fieldset [disabled]="saving">
+            <label>Tytuł<input autofocus name="title" required maxlength="250" [(ngModel)]="draft.title"></label>
+            <label>Data<input name="date" type="date" required [(ngModel)]="draft.date"></label>
+            <label>Godzina (opcjonalnie)<input name="time" type="time" [(ngModel)]="draft.time"></label>
+            <label>Miejsce (opcjonalnie)<input name="location" maxlength="250" [(ngModel)]="draft.location"></label>
+            <label>Opis (opcjonalnie)<textarea name="description" rows="2" maxlength="2000" [(ngModel)]="draft.description"></textarea></label>
+            @if (error) { <span role="alert">{{ error }}</span> }
+            <div class="actions">
+              <button type="button" (click)="editor.close()">Anuluj</button>
+              <button class="primary" type="submit" [disabled]="!draft.title.trim() || !draft.date || saving">{{ saving ? 'Zapisuję…' : 'Zapisz' }}</button>
+            </div>
+          </fieldset>
+        </form>
+      </dialog>
+      @if (confirmation) { <span role="status">{{ confirmation }}</span> }
       <mat-button-toggle-group
         class="cal-filter"
         aria-label="Filtr kalendarza"
@@ -94,7 +117,9 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
         <div class="timeline">
           @for (hour of hours; track hour.key) {
             <div class="hour-row" [class.busy]="hour.items.length">
-              <time>{{ hour.key }}:00</time>
+              <button class="slot" [attr.aria-label]="'Dodaj o ' + hour.key + ':00'" (click)="openForm(editor, hour.key + ':00')">
+                <time>{{ hour.key }}:00</time> ＋
+              </button>
               <div><ng-container *ngTemplateOutlet="cards; context: {$implicit: hour.items}"></ng-container></div>
             </div>
           }
@@ -131,6 +156,9 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
             <p class="event-desc" *ngFor="let d of item.details">{{ d }}</p>
             <div class="event-footer">
               <span>#{{ item.id }}</span>
+              @if (item.kind === 'note') {
+                <app-delete-note [idToDelete]="item.id" [text]="item.title" (removed)="deleted.emit()" />
+              }
             </div>
           </mat-card-content>
         </mat-card>
@@ -140,6 +168,40 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
   styleUrls: ['./calendar-view.component.scss'],
 })
 export class CalendarViewComponent implements OnInit {
+  @Output() deleted = new EventEmitter<void>();
+  @ViewChild(NgForm) private eventForm!: NgForm;
+  draft = {title: '', date: '', time: '', location: '', description: ''};
+  saving = false;
+  error = '';
+  confirmation = '';
+
+  openForm(editor: HTMLDialogElement, time = ''): void {
+    this.error = this.confirmation = '';
+    this.draft = {title: '', date: this.selected || this.today, time, location: '', description: ''};
+    this.eventForm.resetForm(this.draft);
+    editor.showModal();
+  }
+
+  saveEvent(editor: HTMLDialogElement): void {
+    const day = this.draft.date;
+    if (this.saving || !this.draft.title.trim() || !day) return;
+    this.saving = true;
+    this.error = '';
+    this.api.addEvent({...this.draft, time: this.draft.time || ''}).subscribe({
+      next: () => {
+        this.saving = false;
+        editor.close();
+        this.filter = 'all';
+        if (this.selected === day) this.load();
+        else this.selectDay(day);
+        this.confirmation = `Zapisano wydarzenie: ${day} ${this.draft.time || ''}`;
+      },
+      error: err => {
+        this.saving = false;
+        this.error = err.status === 422 ? 'Sprawdź tytuł, datę i godzinę.' : 'Nie potwierdzono zapisu. Sprawdź kalendarz przed ponowieniem.';
+      },
+    });
+  }
   groups: DayGroup[] = [];
   loading = false;
   filter: Filter = 'all';
@@ -154,6 +216,7 @@ export class CalendarViewComponent implements OnInit {
   selectDay(key: string): void {
     if (key === this.selected || (key && !ISO_DATE.test(key))) return;
     this.selected = key;
+    this.confirmation = '';
     this.events = [];
     this.notes = [];
     this.groups = [];

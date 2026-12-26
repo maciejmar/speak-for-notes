@@ -25,7 +25,8 @@ from weakref import WeakValueDictionary
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from datetime import date as CalendarDate
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend import accounts, tenant, turn_usage
 from backend.providers import router as provider_router, settings_for_voice
@@ -36,8 +37,8 @@ from backend.agents.transcription import close_transcriber
 from backend.graph.notebook_graph import notebook_graph
 from backend.graph.state import NotebookState
 from backend.rag.index_queue import worker as index_worker
-from backend.mcp.tools.calendar_tool import get_calendar_events
-from backend.mcp.tools.notes_tool import get_notes, list_categories, search_notes_semantic
+from backend.mcp.tools.calendar_tool import add_calendar_event, get_calendar_events
+from backend.mcp.tools.notes_tool import delete_note, get_notes, list_categories, search_notes_semantic
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -451,6 +452,35 @@ async def api_search_notes(
     result = await search_notes_semantic(query=q, limit=limit, category=category,
                                          semantic=semantic, report=report)
     return {"query": q, "results": result, "search": report}
+
+
+@notebook.delete('/api/notes/{note_id}')
+async def remove_note(note_id: str):
+    async with _writers.setdefault(tenant.user_id(), asyncio.Lock()):
+        result = await delete_note(note_id)
+    if not result.startswith('✅'):
+        raise HTTPException(404, 'Nie znaleziono notatki.')
+    return {'deleted': note_id}
+
+
+class CalendarEntry(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=250)
+    date: str = Field(pattern=r'^\d{4}-\d{2}-\d{2}$')
+    time: str = Field(default='', pattern=r'^($|([01]\d|2[0-3]):[0-5]\d)$')
+    location: str = Field(default='', max_length=250)
+    description: str = Field(default='', max_length=2000)
+
+
+@notebook.post('/api/calendar', status_code=201)
+async def create_event(entry: CalendarEntry):
+    try:
+        CalendarDate.fromisoformat(entry.date)
+    except ValueError:
+        raise HTTPException(422, 'Nieprawidłowa data.') from None
+    async with _writers.setdefault(tenant.user_id(), asyncio.Lock()):
+        add_calendar_event(**entry.model_dump())
+    return {'date': entry.date}
 
 
 @notebook.get("/api/calendar")

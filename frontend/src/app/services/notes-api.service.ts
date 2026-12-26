@@ -31,6 +31,14 @@ export class NotesApiService {
     );
   }
 
+  deleteNote(id: string) {
+    return this.http.delete(`${this.base}/api/notes/${encodeURIComponent(id)}`);
+  }
+
+  addEvent(entry: Pick<CalendarEvent, 'title' | 'date' | 'time' | 'location' | 'description'>) {
+    return this.http.post(`${this.base}/api/calendar`, entry);
+  }
+
   getCalendar(dateFrom = '', dateTo = ''): Observable<CalendarEvent[]> {
     let params = new HttpParams();
     if (dateFrom) params = params.set('date_from', dateFrom);

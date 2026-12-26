@@ -21,6 +21,34 @@ class PrivateApiTest(unittest.TestCase):
         self.client = self.enterContext(TestClient(app, base_url=self.url,
                                                    headers={'origin': self.url}))
 
+    def test_manual_changes(self):
+        import json
+        from backend.mcp.tools.notes_tool import _persist_notes
+        path = '/api/notes/abc12345'
+        event = dict(title='  Kino ', date='2028-02-29', time='18:15', location='Sala 1', description='Bilety')
+        self.assertEqual(self.client.delete(path).status_code, 401)
+        self.assertEqual(self.client.post('/api/calendar', json=event).status_code, 401)
+        owner = self.register('manual@example.org')
+        with scope(owner):
+            _persist_notes({'general': [{'id': 'abc12345', 'content': 'Do kosza'}]})
+            trash = settings.user_dir / 'trash.json'
+        for bad in [dict(title=' '), dict(date='2027-02-29'), dict(time='24:00'), dict(user_id='other')]:
+            self.assertEqual(self.client.post('/api/calendar', json=event | bad).status_code, 422)
+        self.assertEqual(self.client.delete(path, headers={'origin':'https://other.invalid'}).status_code, 403)
+        self.assertEqual(self.client.post('/api/calendar', json=event).status_code, 201)
+        self.assertEqual(self.client.post('/api/calendar', json={'title':'Urlop','date':event['date']}).status_code, 201)
+        rows = self.client.get('/api/calendar').json()
+        self.assertEqual({(row['title'], row['time']) for row in rows}, {('Kino','18:15'),('Urlop','')})
+        with patch('backend.mcp.tools.notes_tool._sync_index'):
+            self.assertEqual(self.client.delete(path).status_code, 200)
+            self.assertEqual(self.client.delete(path).status_code, 404)
+        self.assertEqual(len(json.loads(trash.read_text())), 1)
+        self.assertNotIn('abc12345', self.client.get('/api/notes').text)
+        self.client.post('/api/auth/logout')
+        self.register('manual2@example.org')
+        self.assertEqual(self.client.get('/api/calendar').json(), [])
+        self.assertEqual(self.client.delete(path).status_code, 404)
+
     def test_private_vocabulary(self):
         path = '/api/vocabulary'
         self.assertEqual(self.client.get(path).status_code, 401)
