@@ -1,6 +1,6 @@
 import { AfterViewInit, Directive, ElementRef, Input, NgZone, OnDestroy } from '@angular/core';
 
-export type WaveStyle = 'dots' | 'mesh';
+export type WaveStyle = 'dots' | 'mesh' | 'cube';
 
 type Painter = (time: number) => void;
 
@@ -27,7 +27,7 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
   }
 
   @Input() set waveStyle(style: WaveStyle) {
-    this.style = style === 'mesh' ? 'mesh' : 'dots';
+    this.style = style === 'mesh' || style === 'cube' ? style : 'dots';
     this.build();
   }
 
@@ -55,8 +55,8 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
   private build(): void {
     const ctx = this.ctx;
     if (!ctx || !this.width || !this.height) return;
-    this.paint = this.style === 'mesh'
-      ? this.meshPainter(ctx, this.width, this.height)
+    this.paint = this.style === 'mesh' ? this.meshPainter(ctx, this.width, this.height)
+      : this.style === 'cube' ? this.cubePainter(ctx, this.width, this.height)
       : this.dotPainter(ctx, this.width, this.height);
     this.refresh();
   }
@@ -191,6 +191,83 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
+    };
+  }
+
+  /** Siatka 3D w obracającym się sześcianie, przez którą biegnie fala zaburzenia. */
+  private cubePainter(ctx: CanvasRenderingContext2D, width: number, height: number): Painter {
+    const small = width < 600;
+    const n = small ? 8 : 10;
+    // Na szerokim ekranie środek kostki to środek koła z portretem (prawa kolumna 42%).
+    const size = small ? Math.min(width * 0.3, height * 0.17) : Math.min(width * 0.12, height * 0.3);
+    const cx = small ? width / 2 : width * 0.8;
+    const cy = small ? height * 0.24 : height * 0.57;
+    const cell = (2 / (n - 1)) * size;
+    const source = [-0.75, 0.55, -0.65];
+    const lattice: number[][] = [];
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) {
+      lattice.push([-1 + (2 * i) / (n - 1), -1 + (2 * j) / (n - 1), -1 + (2 * k) / (n - 1)]);
+    }
+    const corners = [-1, 1].flatMap(x => [-1, 1].flatMap(y => [-1, 1].map(z => [x, y, z])));
+    const edges = corners.flatMap((a, i) => corners
+      .map((b, j) => [i, j] as const)
+      .filter(([, j]) => j > i && a.filter((v, d) => v !== corners[j][d]).length === 1));
+
+    return time => {
+      ctx.clearRect(0, 0, width, height);
+      const t = time * 0.001;
+      const yaw = 0.62 + t * 0.12;
+      const pitch = -0.32;
+      const [sy, cyw, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
+      const rotate = (x: number, y: number, z: number): [number, number, number] => {
+        const x1 = x * cyw + z * sy, z1 = -x * sy + z * cyw;
+        return [x1, y * cp - z1 * sp, y * sp + z1 * cp];
+      };
+      const project = (x: number, y: number, z: number): [number, number, number] => {
+        const [rx, ry, rz] = rotate(x, y, z);
+        const f = 4 / (4 + rz);
+        return [cx + rx * size * f, cy + ry * size * f, f];
+      };
+
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [x, y, z] of lattice) {
+        const dx = x - source[0], dy = y - source[1], dz = z - source[2];
+        const r = Math.hypot(dx, dy, dz);
+        const wave = Math.sin(r * 5.5 - t * 3.2) * Math.exp(-r * 0.35);
+        const [px, py, f] = project(x, y, z);
+        const [vx, vy] = rotate(dx, dy, dz);
+        const depth = (f - 0.8) / 0.4;
+        const a = cell * f * (0.1 + 0.17 * Math.abs(wave));
+        ctx.globalAlpha = 0.12 + 0.4 * depth * (0.4 + 0.6 * Math.abs(wave));
+        ctx.fillStyle = wave > 0 ? '#5fe3c0' : '#3fb7a4';
+        ctx.beginPath();
+        ctx.ellipse(px, py, a, a * (0.3 + 0.35 * (1 - Math.abs(wave))), Math.atan2(vy, vx) + Math.PI / 2, 0, 2 * Math.PI);
+        ctx.fill();
+        // Pomarańczowe iskry tam, gdzie fala się łamie.
+        const spark = Math.max(0, -wave);
+        if (spark > 0.12) {
+          const [qx, qy] = project(x + 0.5 / (n - 1), y + 0.5 / (n - 1), z);
+          ctx.globalAlpha = Math.min(1, spark * (0.7 + 0.6 * depth));
+          ctx.fillStyle = '#ff9a3c';
+          ctx.beginPath();
+          ctx.arc(qx, qy, 0.9 + 1.8 * spark * f, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
+      ctx.globalCompositeOperation = 'source-over';
+
+      ctx.strokeStyle = '#f2f6ff';
+      ctx.lineWidth = 0.9;
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      for (const [i, j] of edges) {
+        const [ax, ay] = project(corners[i][0], corners[i][1], corners[i][2]);
+        const [bx, by] = project(corners[j][0], corners[j][1], corners[j][2]);
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     };
   }
 

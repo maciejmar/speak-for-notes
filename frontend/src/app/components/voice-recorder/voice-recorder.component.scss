@@ -16,6 +16,12 @@
     linear-gradient(119deg, #01040b, #04121f 45%, #082a42);
   canvas { mask-image: linear-gradient(90deg, #0005 5%, black 55%); }
 }
+.recorder-wrap.cube {
+  background: radial-gradient(ellipse at 72% 50%, #12302a66, transparent 50%), #020304;
+  canvas { mask-image: linear-gradient(90deg, #0004 15%, black 50%); }
+  .art::before { box-shadow: none; }
+  .art > svg:first-child { opacity: .3; }
+}
 .recording {
   box-shadow: inset 0 0 0 4px #ff304d, inset 0 0 60px #ef123744, var(--depth);
   .mic-btn { background: #991329; color: white; mat-icon { color: white; background: none; } }
@@ -95,6 +101,7 @@ input { margin: 0; width: 18px; height: 18px; accent-color: var(--rose); }
   .recorder-wrap { display: flex; flex-direction: column; }
   .art { width: min(100%, 290px); }
   canvas { mask-image: linear-gradient(black 32%, #0002 50%, #0003 90%); }
+  .recorder-wrap.cube canvas { mask-image: linear-gradient(black 40%, #0003 60%); }
   .recorder-wrap.mesh canvas { mask-image: linear-gradient(black 35%, #0004 55%, #0005 90%); }
   .controls { width: 100%; min-width: 0; text-align: center; padding: 0 12px 12px; }
   button, label, select { max-width: 100%; }

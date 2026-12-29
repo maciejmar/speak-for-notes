@@ -20,7 +20,7 @@ import { VoiceService } from '../../services/voice.service';
   standalone: true,
   imports: [CommonModule, MatButtonModule, MatIconModule, DotWaveDirective],
   template: `
-    <div class="recorder-wrap" [class.live]="isListening || isRecording" [class.recording]="isRecording" [class.mesh]="background === 'mesh'">
+    <div class="recorder-wrap" [class.live]="isListening || isRecording" [class.recording]="isRecording" [class.mesh]="background === 'mesh'" [class.cube]="background === 'cube'">
       <canvas [dotWave]="isListening || isRecording" [waveStyle]="background" aria-hidden="true"></canvas>
       <div class="art" aria-hidden="true">
         <svg viewBox="0 0 420 268" fill="none">
@@ -83,6 +83,7 @@ import { VoiceService } from '../../services/voice.service';
             <select [value]="background" (change)="setBackground(bg.value)" #bg>
               <option value="dots">Kropki</option>
               <option value="mesh">Sieć 3D</option>
+              <option value="cube">Kostka 3D</option>
             </select>
           </label>
         </div>
@@ -147,12 +148,16 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
   constructor(public voice: VoiceService, private http: HttpClient) {
     try {
       this.speak = localStorage.getItem('notebook.speak') !== 'false';
-      this.background = localStorage.getItem('notebook.background') === 'mesh' ? 'mesh' : 'dots';
+      this.background = this.toStyle(localStorage.getItem('notebook.background'));
     } catch { /* Tryb prywatny */ }
   }
 
+  private toStyle(value: string | null): WaveStyle {
+    return value === 'mesh' || value === 'cube' ? value : 'dots';
+  }
+
   setBackground(value: string): void {
-    this.background = value === 'mesh' ? 'mesh' : 'dots';
+    this.background = this.toStyle(value);
     try { localStorage.setItem('notebook.background', this.background); } catch { /* Tylko ta sesja */ }
   }
 
