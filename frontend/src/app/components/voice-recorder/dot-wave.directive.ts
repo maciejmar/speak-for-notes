@@ -197,24 +197,13 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
   /** Siatka 3D w obracającym się sześcianie, przez którą biegnie fala zaburzenia. */
   private cubePainter(ctx: CanvasRenderingContext2D, width: number, height: number): Painter {
     const small = width < 600;
-    const n = small ? 8 : 10;
-    // Na szerokim ekranie kostka stoi nad kołem z portretem (prawa kolumna 42%),
-    // a jej dolny wierzchołek wypada nieco poniżej nagłówka („Czuwam”).
-    const maxSize = small ? Math.min(width * 0.3, height * 0.17) : Math.min(width * 0.12, height * 0.3);
-    const cx = small ? width / 2 : width * 0.8;
+    const n = small ? 11 : 14;
+    // Kostka wypełnia całe tło panelu i wychodzi poza jego krawędzie.
+    const size = Math.max(width, height) * (small ? 0.48 : 0.36);
+    const cx = width * (small ? 0.5 : 0.6);
+    const cy = height * 0.5;
+    const cell = (2 / (n - 1)) * size;
     const pitch = -0.32;
-    const canvas = this.element.nativeElement;
-    let floor = 0;
-    let checked = Number.NEGATIVE_INFINITY;
-    const measureFloor = (time: number): number => {
-      if (small) return 0;
-      if (time >= checked && time - checked < 500) return floor;
-      checked = time;
-      const heading = canvas.parentElement?.querySelector('.controls h2');
-      const box = heading?.getBoundingClientRect();
-      if (box?.height) floor = box.bottom - canvas.getBoundingClientRect().top + height * 0.04;
-      return floor;
-    };
     const source = [-0.75, 0.55, -0.65];
     const lattice: number[][] = [];
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) {
@@ -233,28 +222,13 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
         return [x1, y * cp - z1 * sp, y * sp + z1 * cp];
       };
     };
-    // Pionowy zasięg rzutu kostki (dla rozmiaru 1): najniżej i najwyżej położony wierzchołek.
-    const extent = (rotate: ReturnType<typeof rotator>) => {
-      const ys = corners.map(([x, y, z]) => { const [, ry, rz] = rotate(x, y, z); return ry * 4 / (4 + rz); });
-      return [Math.min(...ys), Math.max(...ys)];
-    };
-    let tallest = 0;
-    for (let a = 0; a < 2 * Math.PI; a += 0.1) {
-      const [lo, hi] = extent(rotator(a));
-      tallest = Math.max(tallest, hi - lo);
-    }
-
     return time => {
       ctx.clearRect(0, 0, width, height);
       const t = time * 0.001;
       const rotate = rotator(0.62 + t * 0.12);
-      const ground = measureFloor(time);
-      const size = ground > 0 ? Math.min(maxSize, (ground - height * 0.03) / tallest) : maxSize;
-      const cy = ground > 0 ? ground - extent(rotate)[1] * size : small ? height * 0.24 : height * 0.57;
-      const cell = (2 / (n - 1)) * size;
       const project = (x: number, y: number, z: number): [number, number, number] => {
         const [rx, ry, rz] = rotate(x, y, z);
-        const f = 4 / (4 + rz);
+        const f = 5 / (5 + rz);
         return [cx + rx * size * f, cy + ry * size * f, f];
       };
 
@@ -265,8 +239,8 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
         const wave = Math.sin(r * 5.5 - t * 3.2) * Math.exp(-r * 0.35);
         const [px, py, f] = project(x, y, z);
         const [vx, vy] = rotate(dx, dy, dz);
-        const depth = (f - 0.8) / 0.4;
-        const a = cell * f * (0.1 + 0.17 * Math.abs(wave));
+        const depth = (f - 0.83) / 0.42;
+        const a = cell * f * (0.08 + 0.15 * Math.abs(wave));
         ctx.globalAlpha = 0.12 + 0.4 * depth * (0.4 + 0.6 * Math.abs(wave));
         ctx.fillStyle = wave > 0 ? '#5fe3c0' : '#3fb7a4';
         ctx.beginPath();
