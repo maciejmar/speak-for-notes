@@ -147,3 +147,11 @@
 
   mat-icon { font-size: 14px; flex-shrink: 0; color: var(--ember); }
 }
+
+// Awatar użytkownika – przezroczysty PNG zamiast ikony (bez tła i ramki)
+.user-bubble .bubble-icon.user-avatar {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  object-fit: contain;
+}

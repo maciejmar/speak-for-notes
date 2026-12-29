@@ -34,7 +34,7 @@ export interface ConversationEntry {
       >
         <!-- Użytkownik -->
         <div class="bubble user-bubble" *ngIf="entry.result.transcription">
-          <mat-icon class="bubble-icon">person</mat-icon>
+          <img class="bubble-icon user-avatar" src="assets/avatars/user.png" alt="Ty" />
           <div class="bubble-content">
             <span class="bubble-text">{{ entry.result.transcription }}</span>
             <span class="bubble-time">{{ entry.timestamp | date:'HH:mm' }}</span>
