@@ -198,11 +198,23 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
   private cubePainter(ctx: CanvasRenderingContext2D, width: number, height: number): Painter {
     const small = width < 600;
     const n = small ? 8 : 10;
-    // Na szerokim ekranie środek kostki to środek koła z portretem (prawa kolumna 42%).
-    const size = small ? Math.min(width * 0.3, height * 0.17) : Math.min(width * 0.12, height * 0.3);
+    // Na szerokim ekranie kostka stoi nad kołem z portretem (prawa kolumna 42%),
+    // a jej dolny wierzchołek wypada nieco poniżej nagłówka („Czuwam”).
+    const maxSize = small ? Math.min(width * 0.3, height * 0.17) : Math.min(width * 0.12, height * 0.3);
     const cx = small ? width / 2 : width * 0.8;
-    const cy = small ? height * 0.24 : height * 0.57;
-    const cell = (2 / (n - 1)) * size;
+    const pitch = -0.32;
+    const canvas = this.element.nativeElement;
+    let floor = 0;
+    let checked = Number.NEGATIVE_INFINITY;
+    const measureFloor = (time: number): number => {
+      if (small) return 0;
+      if (time >= checked && time - checked < 500) return floor;
+      checked = time;
+      const heading = canvas.parentElement?.querySelector('.controls h2');
+      const box = heading?.getBoundingClientRect();
+      if (box?.height) floor = box.bottom - canvas.getBoundingClientRect().top + height * 0.04;
+      return floor;
+    };
     const source = [-0.75, 0.55, -0.65];
     const lattice: number[][] = [];
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) {
@@ -213,16 +225,33 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
       .map((b, j) => [i, j] as const)
       .filter(([, j]) => j > i && a.filter((v, d) => v !== corners[j][d]).length === 1));
 
-    return time => {
-      ctx.clearRect(0, 0, width, height);
-      const t = time * 0.001;
-      const yaw = 0.62 + t * 0.12;
-      const pitch = -0.32;
-      const [sy, cyw, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
-      const rotate = (x: number, y: number, z: number): [number, number, number] => {
+    const [sp, cp] = [Math.sin(pitch), Math.cos(pitch)];
+    const rotator = (yaw: number) => {
+      const [sy, cyw] = [Math.sin(yaw), Math.cos(yaw)];
+      return (x: number, y: number, z: number): [number, number, number] => {
         const x1 = x * cyw + z * sy, z1 = -x * sy + z * cyw;
         return [x1, y * cp - z1 * sp, y * sp + z1 * cp];
       };
+    };
+    // Pionowy zasięg rzutu kostki (dla rozmiaru 1): najniżej i najwyżej położony wierzchołek.
+    const extent = (rotate: ReturnType<typeof rotator>) => {
+      const ys = corners.map(([x, y, z]) => { const [, ry, rz] = rotate(x, y, z); return ry * 4 / (4 + rz); });
+      return [Math.min(...ys), Math.max(...ys)];
+    };
+    let tallest = 0;
+    for (let a = 0; a < 2 * Math.PI; a += 0.1) {
+      const [lo, hi] = extent(rotator(a));
+      tallest = Math.max(tallest, hi - lo);
+    }
+
+    return time => {
+      ctx.clearRect(0, 0, width, height);
+      const t = time * 0.001;
+      const rotate = rotator(0.62 + t * 0.12);
+      const ground = measureFloor(time);
+      const size = ground > 0 ? Math.min(maxSize, (ground - height * 0.03) / tallest) : maxSize;
+      const cy = ground > 0 ? ground - extent(rotate)[1] * size : small ? height * 0.24 : height * 0.57;
+      const cell = (2 / (n - 1)) * size;
       const project = (x: number, y: number, z: number): [number, number, number] => {
         const [rx, ry, rz] = rotate(x, y, z);
         const f = 4 / (4 + rz);
@@ -256,9 +285,9 @@ export class DotWaveDirective implements AfterViewInit, OnDestroy {
       }
       ctx.globalCompositeOperation = 'source-over';
 
-      ctx.strokeStyle = '#f2f6ff';
-      ctx.lineWidth = 0.9;
-      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = '#dfe9f5';
+      ctx.lineWidth = 0.6;
+      ctx.globalAlpha = 0.28;
       ctx.beginPath();
       for (const [i, j] of edges) {
         const [ax, ay] = project(corners[i][0], corners[i][1], corners[i][2]);
