@@ -11,7 +11,7 @@ import { HttpClient } from '@angular/common/http';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { Subscription } from 'rxjs';
-import { DotWaveDirective } from './dot-wave.directive';
+import { DotWaveDirective, WaveStyle } from './dot-wave.directive';
 import { AppStatus } from '../../models/notebook.models';
 import { VoiceService } from '../../services/voice.service';
 
@@ -20,8 +20,8 @@ import { VoiceService } from '../../services/voice.service';
   standalone: true,
   imports: [CommonModule, MatButtonModule, MatIconModule, DotWaveDirective],
   template: `
-    <div class="recorder-wrap" [class.live]="isListening || isRecording" [class.recording]="isRecording">
-      <canvas [dotWave]="isListening || isRecording" aria-hidden="true"></canvas>
+    <div class="recorder-wrap" [class.live]="isListening || isRecording" [class.recording]="isRecording" [class.mesh]="background === 'mesh'">
+      <canvas [dotWave]="isListening || isRecording" [waveStyle]="background" aria-hidden="true"></canvas>
       <div class="art" aria-hidden="true">
         <svg viewBox="0 0 420 268" fill="none">
           <defs>
@@ -79,6 +79,12 @@ import { VoiceService } from '../../services/voice.service';
             </select>
           </label>
           <label><input type="checkbox" [checked]="speak" (change)="toggleSpeech()">Lektor</label>
+          <label class="pause-choice">Tło
+            <select [value]="background" (change)="setBackground(bg.value)" #bg>
+              <option value="dots">Kropki</option>
+              <option value="mesh">Sieć 3D</option>
+            </select>
+          </label>
         </div>
         <div class="preview-choice" *ngIf="voice.previewSupported && (!isRecording || voice.previewEnabled)">
           <label><input #preview type="checkbox" [checked]="voice.previewEnabled"
@@ -113,6 +119,7 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
   private subs = new Subscription();
 
   speak = true;
+  background: WaveStyle = 'dots';
 
   serverAudio = true;
   terms = '';
@@ -138,7 +145,15 @@ export class VoiceRecorderComponent implements OnInit, OnDestroy {
   }
 
   constructor(public voice: VoiceService, private http: HttpClient) {
-    try { this.speak = localStorage.getItem('notebook.speak') !== 'false'; } catch { /* Tryb prywatny */ }
+    try {
+      this.speak = localStorage.getItem('notebook.speak') !== 'false';
+      this.background = localStorage.getItem('notebook.background') === 'mesh' ? 'mesh' : 'dots';
+    } catch { /* Tryb prywatny */ }
+  }
+
+  setBackground(value: string): void {
+    this.background = value === 'mesh' ? 'mesh' : 'dots';
+    try { localStorage.setItem('notebook.background', this.background); } catch { /* Tylko ta sesja */ }
   }
 
   toggleSpeech(): void {
