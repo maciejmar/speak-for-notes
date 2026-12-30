@@ -73,6 +73,8 @@ export class VoiceService implements OnDestroy {
 
   readonly captureError = new Subject<string>();
   level = 0;
+  /** Ostatnie nagranie wysłane do transkrypcji – do odsłuchu w razie błędów rozpoznawania. */
+  lastRecordingUrl: string | null = null;
   private statusMsg$ = new BehaviorSubject<string>('Naciśnij mikrofon, aby aktywować');
 
   readonly isListening = this.isListening$.asObservable();
@@ -359,7 +361,9 @@ export class VoiceService implements OnDestroy {
     const id = ++this.captureId;
     let input: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       input = stream;
 
       // Użytkownik wyłączył nasłuchiwanie w trakcie uzyskiwania mikrofonu
@@ -382,6 +386,7 @@ export class VoiceService implements OnDestroy {
         mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
           ? 'audio/webm;codecs=opus'
           : 'audio/webm',
+        audioBitsPerSecond: 128_000,
       });
 
       this.mediaRecorder.ondataavailable = (e) => {
@@ -403,6 +408,10 @@ export class VoiceService implements OnDestroy {
         this._cleanupVad();
 
         const blob = new Blob(audioChunks, { type: 'audio/webm' });
+        if (blob.size > 0) {
+          if (this.lastRecordingUrl) URL.revokeObjectURL(this.lastRecordingUrl);
+          this.lastRecordingUrl = URL.createObjectURL(blob);
+        }
         const wakeWord = this.activeWakeWord;
         this.activeWakeWord = null;
 

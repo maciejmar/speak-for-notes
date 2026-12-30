@@ -92,6 +92,11 @@ import { VoiceService } from '../../services/voice.service';
             (change)="voice.setPreview(preview.checked)" aria-describedby="preview-info">Podgląd na żywo</label>
           <small id="preview-info">Przeglądarka może wysłać nagranie do dostawcy rozpoznawania mowy. Podgląd nie zastępuje transkrypcji na serwerze.</small>
         </div>
+        <details class="vocabulary" *ngIf="voice.lastRecordingUrl && !isRecording">
+          <summary>Odsłuchaj ostatnie nagranie</summary>
+          <small>Tak brzmi dźwięk wysłany do rozpoznawania mowy. Jeśli jest cichy, ucięty lub zniekształcony, błędy biorą się z nagrania.</small>
+          <audio controls preload="none" [src]="voice.lastRecordingUrl"></audio>
+        </details>
         <p class="live-preview" *ngIf="isRecording && voice.previewText"><strong>Wstępnie:</strong> {{ voice.previewText }}</p>
         <details class="vocabulary" [hidden]="isRecording" (toggle)="loadTerms(dictionary.open)" #dictionary>
           <summary>Mój słownik</summary>

@@ -70,6 +70,7 @@ button.direct:hover { background: #323673; }
   summary { cursor: pointer; font-weight: 600; }
   textarea { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; border-radius: 8px; padding: 8px; font: inherit; }
   button { display: inline-flex; margin-right: 8px; }
+  audio { display: block; width: 100%; margin-top: 8px; }
 }
 button {
   font: 700 18px var(--font);
